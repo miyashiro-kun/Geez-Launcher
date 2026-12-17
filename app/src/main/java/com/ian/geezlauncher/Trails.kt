@@ -13,7 +13,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Sepuluh jenis jejak gestur. */
+/** Lima belas jenis jejak gestur. */
 enum class TrailType(val id: String, val title: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -24,7 +24,12 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
     COMET("comet", "Komet", "Kepala terang dengan ekor biru yang meruncing dan debu bintang."),
     BUBBLE("bubble", "Gelembung", "Gelembung sabun melayang naik sambil bergoyang, lalu pecah."),
     LIGHTNING("lightning", "Petir", "Sambaran listrik ungu yang berkedip, kadang bercabang."),
-    SAKURA("sakura", "Sakura", "Kelopak bunga sakura berguguran pelan mengikuti goresan.");
+    SAKURA("sakura", "Sakura", "Bunga dan kelopak sakura berbagai bentuk berguguran pelan mengikuti goresan."),
+    FIREFLY("firefly", "Kunang-kunang", "Titik cahaya kuning kehijauan yang berdenyut dan melayang acak."),
+    HEART("heart", "Hati", "Hati warna-warni yang melayang naik, membesar, lalu menghilang."),
+    PIXEL("pixel", "Piksel", "Kotak piksel retro berwarna yang menempel di kisi dan padam bertahap."),
+    MATRIX("matrix", "Hujan Digital", "Huruf hijau ala Matrix yang jatuh dari titik goresan."),
+    SMOKE("smoke", "Asap", "Kepulan asap lembut yang membesar, naik, dan menipis.");
 
     fun create(density: Float): Trail = when (this) {
         SUMI -> SumiTrail(density)
@@ -37,6 +42,11 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
         BUBBLE -> BubbleTrail(density)
         LIGHTNING -> LightningTrail(density)
         SAKURA -> SakuraTrail(density)
+        FIREFLY -> FireflyTrail(density)
+        HEART -> HeartTrail(density)
+        PIXEL -> PixelTrail(density)
+        MATRIX -> MatrixTrail(density)
+        SMOKE -> SmokeTrail(density)
     }
 
     companion object {
@@ -643,25 +653,94 @@ class LightningTrail(d: Float) : Trail(d) {
 
 // ───────────────────────── 10. Sakura ─────────────────────────
 
+/** Enam bentuk bunga/kelopak sakura (radius satuan ≈ 1, titik pusat di 0,0). */
+private object SakuraShapes {
+    val all: List<Path> by lazy { listOf(starFlower(), splitFlower(), petalHeart(), petalCurve(), puffyFlower(), scallopFlower()) }
+
+    private fun polar(f: (Float) -> Float): Path {
+        val p = Path()
+        val n = 90
+        for (i in 0 until n) {
+            val t = (i * 2.0 * Math.PI / n).toFloat()
+            val r = f(t)
+            val x = sin(t) * r
+            val y = -kotlin.math.cos(t) * r          // t = 0 menghadap atas
+            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+        }
+        p.close()
+        return p
+    }
+
+    /** 5 kelopak ramping, ujung membulat. */
+    private fun starFlower() = polar { t ->
+        0.34f + 0.66f * Math.pow(kotlin.math.abs(kotlin.math.cos(2.5f * t)).toDouble(), 0.6).toFloat()
+    }
+
+    /** 5 kelopak terpisah yang bertemu di tengah. */
+    private fun splitFlower(): Path {
+        val p = Path()
+        val petal = Path().apply { addOval(android.graphics.RectF(-0.3f, -1f, 0.3f, 0.05f), Path.Direction.CW) }
+        val m = android.graphics.Matrix()
+        for (i in 0 until 5) {
+            m.reset(); m.setRotate(i * 72f)
+            val q = Path(petal); q.transform(m); p.addPath(q)
+        }
+        return p
+    }
+
+    /** Satu kelopak berlekuk di ujung (mirip hati). */
+    private fun petalHeart() = Path().apply {
+        moveTo(0f, -0.62f)
+        cubicTo(0.25f, -1f, 0.9f, -0.9f, 0.82f, -0.15f)
+        cubicTo(0.75f, 0.45f, 0.35f, 0.85f, 0f, 1f)
+        cubicTo(-0.35f, 0.85f, -0.75f, 0.45f, -0.82f, -0.15f)
+        cubicTo(-0.9f, -0.9f, -0.25f, -1f, 0f, -0.62f)
+        close()
+    }
+
+    /** Satu kelopak melengkung, tidak simetris. */
+    private fun petalCurve() = Path().apply {
+        moveTo(-0.65f, 0.95f)
+        cubicTo(-0.95f, 0.25f, -0.5f, -0.7f, 0.3f, -1f)
+        cubicTo(0.85f, -0.7f, 0.95f, -0.15f, 0.55f, 0.35f)
+        cubicTo(0.25f, 0.75f, -0.25f, 0.98f, -0.65f, 0.95f)
+        close()
+    }
+
+    /** Bunga tebal dengan 5 kelopak bulat. */
+    private fun puffyFlower() = Path().apply {
+        for (i in 0 until 5) {
+            val a = Math.toRadians((i * 72 - 90).toDouble())
+            addCircle((kotlin.math.cos(a) * 0.52).toFloat(), (sin(a) * 0.52).toFloat(), 0.44f, Path.Direction.CW)
+        }
+        addCircle(0f, 0f, 0.55f, Path.Direction.CW)
+    }
+
+    /** Bunga bulat bergerigi lembut. */
+    private fun scallopFlower() = polar { t -> 0.8f + 0.2f * kotlin.math.cos(5f * t) }
+}
+
 class SakuraTrail(d: Float) : Trail(d) {
     override val fadeMs = 300L
     private class Petal(var x: Float, var y: Float, val size: Float, val vy: Float, val sway: Float, val phase: Float,
-                         var rot: Float, val rotV: Float, val life: Float) { var age = 0f }
+                         var rot: Float, val rotV: Float, val life: Float, val shape: Int, val color: Int) { var age = 0f }
     private val petals = ArrayList<Petal>()
     private var lastX = 0f
     private var lastY = 0f
-    private val rect = android.graphics.RectF()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val pinks = intArrayOf(0xFFFF8FB3.toInt(), 0xFFFF9DBB.toInt(), 0xFFF8BBD0.toInt(), 0xFFFF7BA7.toInt())
 
     private fun spawn(x: Float, y: Float) {
         if (petals.size >= 140) return
-        petals.add(Petal(x + (rnd() - 0.5f) * 12f * d, y + (rnd() - 0.5f) * 12f * d, (4f + rnd() * 5f) * d,
-            (30f + rnd() * 60f) * d, (15f + rnd() * 30f) * d, rnd() * 6.28f, rnd() * 360f, (rnd() - 0.5f) * 240f, 1200f + rnd() * 1000f))
+        val sh = SakuraShapes.all.size
+        petals.add(Petal(x + (rnd() - 0.5f) * 12f * d, y + (rnd() - 0.5f) * 12f * d, (5f + rnd() * 6f) * d,
+            (30f + rnd() * 60f) * d, (15f + rnd() * 30f) * d, rnd() * 6.28f, rnd() * 360f, (rnd() - 0.5f) * 240f,
+            1300f + rnd() * 1100f, (rnd() * sh).toInt().coerceAtMost(sh - 1), pinks[(rnd() * pinks.size).toInt().coerceAtMost(pinks.size - 1)]))
     }
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first || hypot(x - lastX, y - lastY) >= 12f * d) { spawn(x, y); lastX = x; lastY = y }
+        if (first || hypot(x - lastX, y - lastY) >= 14f * d) { spawn(x, y); lastX = x; lastY = y }
     }
 
     override fun hasLive() = petals.isNotEmpty()
@@ -669,7 +748,7 @@ class SakuraTrail(d: Float) : Trail(d) {
     override fun render(c: Canvas, now: Long, dt: Long) {
         eachRecent(now, 350L) { p, q, k ->
             line.strokeWidth = (0.8f + 2f * k) * d
-            line.color = withAlpha(0xFFF48FB1.toInt(), 0.6f * k)
+            line.color = withAlpha(0xFFF48FB1.toInt(), 0.5f * k)
             c.drawLine(p.x, p.y, q.x, q.y, line)
         }
         val sec = dt / 1000f
@@ -683,14 +762,258 @@ class SakuraTrail(d: Float) : Trail(d) {
             s.rot += s.rotV * sec
             val p = s.age / s.life
             val al = if (p > 0.7f) (1f - p) / 0.3f else 1f
-            val squash = 0.5f + 0.5f * kotlin.math.abs(sin(s.age * 0.004f + s.phase))
+            val flip = 0.55f + 0.45f * kotlin.math.abs(sin(s.age * 0.004f + s.phase))   // berputar 3D
             c.save()
-            c.translate(s.x, s.y); c.rotate(s.rot)
-            rect.set(-s.size, -s.size * 0.55f * squash, s.size, s.size * 0.55f * squash)
-            fill.color = withAlpha(0xFFF8BBD0.toInt(), al); c.drawOval(rect, fill)
-            fill.color = withAlpha(0xFFF06292.toInt(), al * 0.7f)
-            c.drawCircle(-s.size * 0.6f, 0f, s.size * 0.18f, fill)
+            c.translate(s.x, s.y); c.rotate(s.rot); c.scale(s.size * flip, s.size)
+            fill.color = withAlpha(s.color, al)
+            c.drawPath(SakuraShapes.all[s.shape], fill)
             c.restore()
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 11. Kunang-kunang ─────────────────────────
+
+class FireflyTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+    private class Fly(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val size: Float, val phase: Float) { var age = 0f }
+    private val flies = ArrayList<Fly>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun spawn(x: Float, y: Float) {
+        if (flies.size >= 90) return
+        flies.add(Fly(x + (rnd() - 0.5f) * 16f * d, y + (rnd() - 0.5f) * 16f * d, (rnd() - 0.5f) * 30f * d, (rnd() - 0.5f) * 30f * d,
+            1200f + rnd() * 1300f, (1.8f + rnd() * 2.2f) * d, rnd() * 6.28f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 16f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = flies.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        var i = flies.size - 1
+        while (i >= 0) {
+            val f = flies[i]
+            f.age += dt
+            if (f.age >= f.life) { flies.removeAt(i); i--; continue }
+            f.vx += (rnd() - 0.5f) * 220f * d * sec; f.vy += (rnd() - 0.5f) * 220f * d * sec
+            f.vx *= 0.98f; f.vy *= 0.98f
+            f.x += f.vx * sec; f.y += f.vy * sec
+            val p = f.age / f.life
+            val env = sin(3.14159f * p).coerceAtLeast(0f)
+            val pulse = 0.55f + 0.45f * sin(f.age * 0.008f + f.phase)
+            val a = env * pulse
+            dot.color = withAlpha(0xFFC6FF00.toInt(), 0.10f * a); c.drawCircle(f.x, f.y, f.size * 5f, dot)
+            dot.color = withAlpha(0xFFEEFF41.toInt(), 0.25f * a); c.drawCircle(f.x, f.y, f.size * 2.4f, dot)
+            dot.color = withAlpha(0xFFFFFF8D.toInt(), a); c.drawCircle(f.x, f.y, f.size, dot)
+            i--
+        }
+        val h = head()
+        if (h != null) { dot.color = withAlpha(0xFFEEFF41.toInt(), 0.5f); c.drawCircle(h.x, h.y, 5f * d, dot) }
+    }
+}
+
+// ───────────────────────── 12. Hati ─────────────────────────
+
+class HeartTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+    private class Heart(var x: Float, var y: Float, val size: Float, val vy: Float, val sway: Float, val phase: Float,
+                         val tilt: Float, val life: Float, val color: Int) { var age = 0f }
+    private val hearts = ArrayList<Heart>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val palette = intArrayOf(0xFFFF5252.toInt(), 0xFFFF4081.toInt(), 0xFFF06292.toInt(), 0xFFE040FB.toInt(), 0xFFFF80AB.toInt())
+    private val shape = Path().apply {
+        moveTo(0f, 0.95f)
+        cubicTo(-1.35f, 0.05f, -0.95f, -0.95f, 0f, -0.4f)
+        cubicTo(0.95f, -0.95f, 1.35f, 0.05f, 0f, 0.95f)
+        close()
+    }
+
+    private fun spawn(x: Float, y: Float) {
+        if (hearts.size >= 90) return
+        hearts.add(Heart(x + (rnd() - 0.5f) * 10f * d, y, (5f + rnd() * 7f) * d, -(30f + rnd() * 50f) * d,
+            (8f + rnd() * 14f) * d, rnd() * 6.28f, (rnd() - 0.5f) * 40f, 1100f + rnd() * 900f,
+            palette[(rnd() * palette.size).toInt().coerceAtMost(palette.size - 1)]))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 18f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = hearts.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        var i = hearts.size - 1
+        while (i >= 0) {
+            val h = hearts[i]
+            h.age += dt
+            if (h.age >= h.life) { hearts.removeAt(i); i--; continue }
+            h.y += h.vy * sec
+            val p = h.age / h.life
+            val x = h.x + sin(h.age * 0.004f + h.phase) * h.sway
+            val grow = (p / 0.2f).coerceIn(0f, 1f)
+            val al = if (p > 0.65f) (1f - p) / 0.35f else 1f
+            c.save()
+            c.translate(x, h.y); c.rotate(h.tilt); c.scale(h.size * grow, h.size * grow)
+            fill.color = withAlpha(h.color, al); c.drawPath(shape, fill)
+            c.restore()
+            i--
+        }
+        val hd = head()
+        if (hd != null) { fill.color = withAlpha(0xFFFF4081.toInt(), 0.6f); c.drawCircle(hd.x, hd.y, 4.5f * d, fill) }
+    }
+}
+
+// ───────────────────────── 13. Piksel ─────────────────────────
+
+class PixelTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Px(val cx: Int, val cy: Int, val born: Long, val color: Int)
+    private val pixels = ArrayList<Px>()
+    private val cell = 9f * d
+    private val hsv = floatArrayOf(0f, 0.75f, 1f)
+    private val fill = Paint()
+    private var lastCx = Int.MIN_VALUE
+    private var lastCy = Int.MIN_VALUE
+    private var hue = 0f
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        val cx = (x / cell).toInt()
+        val cy = (y / cell).toInt()
+        if (cx == lastCx && cy == lastCy) return
+        lastCx = cx; lastCy = cy
+        hue = (hue + 9f) % 360f
+        hsv[0] = hue
+        pixels.add(Px(cx, cy, t, Color.HSVToColor(hsv)))
+        if (pixels.size > 220) pixels.removeAt(0)
+    }
+
+    override fun hasLive() = pixels.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val life = 900f
+        var i = pixels.size - 1
+        while (i >= 0) {
+            val p = pixels[i]
+            val age = max(0L, now - p.born) / life
+            if (age >= 1f) { pixels.removeAt(i); i--; continue }
+            // pudar bertahap ala retro (4 tingkat), mengecil di akhir
+            val step = (1f - age) * 4f
+            val al = ceil(step) / 4f
+            val inset = if (age > 0.75f) cell * 0.22f else cell * 0.08f
+            fill.color = withAlpha(p.color, al)
+            c.drawRect(p.cx * cell + inset, p.cy * cell + inset, (p.cx + 1) * cell - inset, (p.cy + 1) * cell - inset, fill)
+            i--
+        }
+        val h = head()
+        if (h != null) {
+            val cx = (h.x / cell).toInt(); val cy = (h.y / cell).toInt()
+            fill.color = withAlpha(Color.WHITE, 0.9f)
+            c.drawRect(cx * cell, cy * cell, (cx + 1) * cell, (cy + 1) * cell, fill)
+        }
+    }
+}
+
+// ───────────────────────── 14. Hujan Digital ─────────────────────────
+
+class MatrixTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Drop(val x: Float, var y: Float, val vy: Float, val life: Float) {
+        var age = 0f
+        var lastSwap = 0f
+        val chars = CharArray(7) { GLYPHS[(Math.random() * GLYPHS.length).toInt()] }
+    }
+    private companion object { const val GLYPHS = "0123456789ABCDEFXZ<>=+*" }
+
+    private val drops = ArrayList<Drop>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.MONOSPACE; textAlign = Paint.Align.CENTER; textSize = 14f * d
+    }
+
+    private fun spawn(x: Float, y: Float) {
+        if (drops.size >= 60) return
+        drops.add(Drop(x, y, (140f + rnd() * 160f) * d, 800f + rnd() * 700f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 13f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = drops.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        val step = txt.textSize * 1.05f
+        var i = drops.size - 1
+        while (i >= 0) {
+            val dr = drops[i]
+            dr.age += dt
+            if (dr.age >= dr.life) { drops.removeAt(i); i--; continue }
+            dr.y += dr.vy * sec
+            if (dr.age - dr.lastSwap > 90f) {
+                dr.lastSwap = dr.age
+                dr.chars[(rnd() * dr.chars.size).toInt().coerceAtMost(dr.chars.size - 1)] = GLYPHS[(rnd() * GLYPHS.length).toInt().coerceAtMost(GLYPHS.length - 1)]
+            }
+            val env = (1f - dr.age / dr.life).coerceIn(0f, 1f)
+            for (k in dr.chars.indices) {
+                val a = (1f - k / dr.chars.size.toFloat()) * env
+                txt.color = if (k == 0) withAlpha(0xFFE8FFE8.toInt(), a) else withAlpha(0xFF00E676.toInt(), a * 0.9f)
+                c.drawText(dr.chars, k, 1, dr.x, dr.y - k * step, txt)
+            }
+            i--
+        }
+        val h = head()
+        if (h != null) { txt.color = withAlpha(0xFF00E676.toInt(), 0.9f); c.drawText("█", h.x, h.y + 5f * d, txt) }
+    }
+}
+
+// ───────────────────────── 15. Asap ─────────────────────────
+
+class SmokeTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Puff(var x: Float, var y: Float, val vx: Float, val vy: Float, val r0: Float, val life: Float) { var age = 0f }
+    private val puffs = ArrayList<Puff>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun spawn(x: Float, y: Float) {
+        if (puffs.size >= 150) return
+        puffs.add(Puff(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d, (rnd() - 0.5f) * 30f * d,
+            -(14f + rnd() * 30f) * d, (6f + rnd() * 6f) * d, 1100f + rnd() * 900f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 7f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = puffs.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        val tone = mix(ink, 0xFF9E9E9E.toInt(), 0.55f)
+        var i = puffs.size - 1
+        while (i >= 0) {
+            val p = puffs[i]
+            p.age += dt
+            if (p.age >= p.life) { puffs.removeAt(i); i--; continue }
+            p.x += p.vx * sec; p.y += p.vy * sec
+            val t = p.age / p.life
+            val r = p.r0 * (1f + 2.6f * t)
+            val a = (1f - t) * (1f - t)
+            fill.color = withAlpha(tone, 0.20f * a); c.drawCircle(p.x, p.y, r, fill)
+            fill.color = withAlpha(tone, 0.20f * a); c.drawCircle(p.x - r * 0.15f, p.y - r * 0.15f, r * 0.6f, fill)
             i--
         }
     }
