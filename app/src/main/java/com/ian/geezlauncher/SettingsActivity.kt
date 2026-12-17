@@ -43,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
         addCard(sensitivityCard())
         addCard(gapCard())
         addCard(gridCard())
+        addCard(scrimCard())
         addCard(systemCard())
 
         setContentView(Ui.screen(this, "Pengaturan", "Jejak, gestur, dan perilaku launcher",
@@ -185,6 +186,47 @@ class SettingsActivity : AppCompatActivity() {
         b.addView(Ui.muted(this, "Latar semi-transparan di belakang widget (0 = mati)"), Ui.lp(-1, -2, t = 8.dp(this)))
         b.addView(slider(0f, 80f, 5f, GridPrefs.bg(this).toFloat()) { v ->
             GridPrefs.prefs(this).edit().putInt("bg", v.toInt()).apply()
+        })
+        return c
+    }
+
+    // ───────── gradasi bilah sistem ─────────
+
+    private fun switchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Ui.body(context, title), Ui.lp(0, -2, 1f))
+            addView(com.google.android.material.materialswitch.MaterialSwitch(context).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, v -> onChange(v) }
+            })
+        }
+
+    private fun scrimCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, "Gradasi bilah sistem"))
+        b.addView(Ui.muted(this, "Tambahkan bayangan gelap di bawah ikon status bar / navigasi supaya tetap terlihat di wallpaper cerah.")
+            .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
+        b.addView(switchRow("Status bar (atas)", ScrimPrefs.top(this)) { ScrimPrefs.setTop(this, it) })
+        b.addView(switchRow("Navigasi (bawah)", ScrimPrefs.bottom(this)) { ScrimPrefs.setBottom(this, it) })
+
+        val sizeHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        sizeHead.addView(Ui.muted(this, "Ukuran"), Ui.lp(0, -2, 1f))
+        val sizeBadge = Ui.badge(this, "${ScrimPrefs.size(this)} dp")
+        sizeHead.addView(sizeBadge)
+        b.addView(sizeHead, Ui.lp(-1, -2, t = 10.dp(this)))
+        b.addView(slider(20f, 200f, 5f, ScrimPrefs.size(this).toFloat()) { v ->
+            ScrimPrefs.setSize(this, v.toInt()); sizeBadge.text = "${v.toInt()} dp"
+        })
+
+        val strHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        strHead.addView(Ui.muted(this, "Kekuatan"), Ui.lp(0, -2, 1f))
+        val strBadge = Ui.badge(this, "${ScrimPrefs.strength(this)}%")
+        strHead.addView(strBadge)
+        b.addView(strHead, Ui.lp(-1, -2, t = 4.dp(this)))
+        b.addView(slider(10f, 100f, 5f, ScrimPrefs.strength(this).toFloat()) { v ->
+            ScrimPrefs.setStrength(this, v.toInt()); strBadge.text = "${v.toInt()}%"
         })
         return c
     }

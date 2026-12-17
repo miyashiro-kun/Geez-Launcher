@@ -1,0 +1,64 @@
+package com.ian.geezlauncher
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.view.View
+
+object ScrimPrefs {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("scrim", Context.MODE_PRIVATE)
+    fun top(ctx: Context) = p(ctx).getBoolean("top", false)
+    fun bottom(ctx: Context) = p(ctx).getBoolean("bottom", false)
+    /** Tinggi gradasi dari tepi layar, dp. */
+    fun size(ctx: Context) = p(ctx).getInt("size", 90).coerceIn(20, 200)
+    /** Kekuatan 10..100 (%). */
+    fun strength(ctx: Context) = p(ctx).getInt("strength", 50).coerceIn(10, 100)
+    fun setTop(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("top", v).apply()
+    fun setBottom(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("bottom", v).apply()
+    fun setSize(ctx: Context, v: Int) = p(ctx).edit().putInt("size", v).apply()
+    fun setStrength(ctx: Context, v: Int) = p(ctx).edit().putInt("strength", v).apply()
+}
+
+/** Gradasi gelap di tepi atas/bawah agar ikon status bar & navigasi tetap terbaca di wallpaper cerah. */
+class ScrimView(ctx: Context) : View(ctx) {
+    private var topOn = false
+    private var botOn = false
+    private var sizePx = 0f
+    private var strength = 0.5f
+    private val topPaint = Paint()
+    private val botPaint = Paint()
+
+    init { isClickable = false; isFocusable = false }
+
+    fun reload() {
+        topOn = ScrimPrefs.top(context)
+        botOn = ScrimPrefs.bottom(context)
+        sizePx = ScrimPrefs.size(context) * resources.displayMetrics.density
+        strength = ScrimPrefs.strength(context) / 100f
+        rebuild()
+        invalidate()
+    }
+
+    /** Apakah ikon sistem sebaiknya terang (latar gradasi gelap cukup kuat). */
+    fun forcesLightIcons(top: Boolean) = (if (top) topOn else botOn) && strength >= 0.35f
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { rebuild() }
+
+    private fun rebuild() {
+        if (height == 0) return
+        val a = (255 * strength).toInt()
+        val colors = intArrayOf(Color.argb(a, 0, 0, 0), Color.argb((a * 0.55f).toInt(), 0, 0, 0), Color.argb((a * 0.15f).toInt(), 0, 0, 0), Color.TRANSPARENT)
+        val pos = floatArrayOf(0f, 0.35f, 0.7f, 1f)
+        topPaint.shader = LinearGradient(0f, 0f, 0f, sizePx, colors, pos, Shader.TileMode.CLAMP)
+        val h = height.toFloat()
+        botPaint.shader = LinearGradient(0f, h, 0f, h - sizePx, colors, pos, Shader.TileMode.CLAMP)
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (topOn) c.drawRect(0f, 0f, width.toFloat(), sizePx, topPaint)
+        if (botOn) c.drawRect(0f, height - sizePx, width.toFloat(), height.toFloat(), botPaint)
+    }
+}

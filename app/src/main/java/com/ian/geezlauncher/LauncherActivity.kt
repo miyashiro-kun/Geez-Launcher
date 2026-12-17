@@ -42,6 +42,7 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var trash: TrashView
     private lateinit var handle: View
     private lateinit var edgeFlash: EdgeFlashView
+    private lateinit var scrim: ScrimView
     private lateinit var ghost: View
     private var selId = -1
     private var selView: WidgetHostView? = null
@@ -80,6 +81,8 @@ class LauncherActivity : AppCompatActivity() {
         }
         layer = GestureLayer(this)
         layer.addView(grid, FrameLayout.LayoutParams(-1, -1))
+        scrim = ScrimView(this)
+        layer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         layer.addView(ghost, FrameLayout.LayoutParams(0, 0))
         layer.addView(handle, FrameLayout.LayoutParams(HANDLE.dp(this), HANDLE.dp(this)))
         layer.addView(trash, FrameLayout.LayoutParams(-1, 170.dp(this), Gravity.BOTTOM))
@@ -138,8 +141,9 @@ class LauncherActivity : AppCompatActivity() {
         val colors = WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
         val light = colors?.let { ColorUtils.calculateLuminance(it.primaryColor.toArgb()) > 0.5 } ?: false
         val c = WindowInsetsControllerCompat(window, window.decorView)
-        c.isAppearanceLightStatusBars = light
-        c.isAppearanceLightNavigationBars = light
+        scrim.reload()
+        c.isAppearanceLightStatusBars = light && !scrim.forcesLightIcons(true)
+        c.isAppearanceLightNavigationBars = light && !scrim.forcesLightIcons(false)
         layer.inkColor = if (light) 0xFF1B1B1F.toInt() else Color.WHITE
     }
 
