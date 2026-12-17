@@ -11,7 +11,7 @@
     <application
         android:allowBackup="true"
         android:label="Gesture Launcher"
-        android:theme="@style/SettingsTheme">
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".LauncherActivity"
@@ -29,14 +29,8 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".SettingsActivity"
-            android:exported="false"
-            android:label="Pengaturan Launcher" />
-
-        <activity
-            android:name=".RegisterGestureActivity"
-            android:exported="false"
-            android:label="Daftarkan Aplikasi" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".AppsActivity" android:exported="false" />
+        <activity android:name=".RegisterGestureActivity" android:exported="false" />
     </application>
 </manifest>
