@@ -21,12 +21,15 @@ import kotlin.math.hypot
  */
 class GestureLayer(ctx: Context) : FrameLayout(ctx) {
 
-    var onGesture: ((List<PointF>) -> Unit)? = null
+    /** Dipanggil setelah semua goresan selesai (jeda [strokeGapMs] tanpa goresan baru). */
+    var onGesture: ((List<List<PointF>>) -> Unit)? = null
+    var strokeGapMs: Long = 600L
     var onLongPress: (() -> Unit)? = null
     var inkColor: Int = Color.WHITE
         set(v) { field = v; invalidate() }
 
     private val pts = ArrayList<PointF>()
+    private val strokes = ArrayList<List<PointF>>()
     private val path = Path()
     private var inkAlpha = 1f
     private var fade: ValueAnimator? = null
@@ -52,22 +55,38 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
         onLongPress?.invoke()
     }
 
+    private val commitRunnable = Runnable { commit() }
+
     private fun clearInk() {
         fade?.cancel()
-        path.reset(); pts.clear(); invalidate()
+        path.reset(); pts.clear(); strokes.clear(); invalidate()
+    }
+
+    /** Jeda habis: semua goresan terkumpul dianggap satu gestur. */
+    private fun commit() {
+        if (strokes.isEmpty()) return
+        val all = ArrayList(strokes)
+        strokes.clear()
+        startFade()
+        if (GestureRecognizer.totalLength(all) > 120f) onGesture?.invoke(all)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                handler.removeCallbacks(commitRunnable)
                 fade?.cancel()
-                pts.clear(); path.reset()
+                // goresan lanjutan: jejak sebelumnya tetap tampil; goresan pertama: mulai bersih
+                if (strokes.isEmpty()) path.reset()
+                pts.clear()
                 inkAlpha = 1f
                 longFired = false
                 startX = e.x; startY = e.y
                 path.moveTo(e.x, e.y)
                 pts.add(PointF(e.x, e.y))
-                handler.postDelayed(longRunnable, ViewConfiguration.getLongPressTimeout().toLong())
+                // tekan-tahan = menu, hanya jika belum ada goresan yang menunggu
+                if (strokes.isEmpty())
+                    handler.postDelayed(longRunnable, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -83,13 +102,17 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
                 if (!longFired) {
                     addPoint(e.x, e.y)
                     val stroke = ArrayList(pts)
-                    startFade()
-                    if (GestureRecognizer.pathLength(stroke) > 120f) onGesture?.invoke(stroke)
+                    // ketukan / goresan terlalu pendek diabaikan
+                    if (GestureRecognizer.pathLength(stroke) >= slop * 2f) strokes.add(stroke)
+                    if (strokes.size >= GestureRecognizer.MAX_STROKES) commit()
+                    else if (strokes.isNotEmpty()) handler.postDelayed(commitRunnable, strokeGapMs)
+                    else { path.reset(); pts.clear(); invalidate() }
                 }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longRunnable)
+                handler.removeCallbacks(commitRunnable)
                 clearInk()
                 return true
             }

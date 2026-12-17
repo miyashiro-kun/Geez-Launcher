@@ -60,8 +60,8 @@ class LauncherActivity : Activity() {
         }
 
         layer.onLongPress = { showMenu() }
-        layer.onGesture = { stroke ->
-            val hit = GestureRecognizer.match(stroke, store.all(), store.tolerance)
+        layer.onGesture = { strokes ->
+            val hit = GestureRecognizer.match(strokes, store.all(), store.tolerance)
             if (hit == null) {
                 Toast.makeText(this, "Gestur tidak dikenali", Toast.LENGTH_SHORT).show()
             } else {

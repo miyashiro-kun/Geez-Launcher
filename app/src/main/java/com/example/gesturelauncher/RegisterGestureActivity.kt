@@ -20,6 +20,7 @@ class RegisterGestureActivity : Activity() {
     private lateinit var store: GestureStore
     private lateinit var canvas: GestureCanvasView
     private lateinit var saveBtn: TextView
+    private lateinit var status: TextView
     private var presetPkg: String? = null
     private var presetLabel: String? = null
 
@@ -34,27 +35,39 @@ class RegisterGestureActivity : Activity() {
             setPadding(20.dp(context), 16.dp(context), 20.dp(context), 20.dp(context))
         }
         col.addView(Ui.tv(this, "Daftarkan gestur", 30f, Ui.TEXT, true))
-        val sub = if (presetLabel != null) "Untuk $presetLabel · gambar satu goresan"
-        else "Gambar satu goresan, lalu pilih aplikasinya"
+        val sub = if (presetLabel != null) "Untuk $presetLabel · boleh beberapa goresan"
+        else "Boleh beberapa goresan (mis. G lalu T), lalu pilih aplikasinya"
         col.addView(Ui.tv(this, sub, 14f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) })
 
         canvas = GestureCanvasView(this)
         col.addView(canvas, Ui.lp(-1, 0, 1f, b = 16.dp(this)))
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Ui.pill(this, "Ulangi", false) { canvas.clear(); setSaveEnabled(false) },
-            Ui.lp(0, -2, 1f, r = 8.dp(this)))
-        saveBtn = Ui.pill(this, if (presetPkg != null) "Simpan" else "Pilih aplikasi", true) { onSave() }
-        row.addView(saveBtn, Ui.lp(0, -2, 1.4f, l = 8.dp(this)))
-        col.addView(row)
-        setSaveEnabled(false)
+        status = Ui.tv(this, "", 13f, Ui.MUTED).apply { setPadding(0, 0, 0, 10.dp(context)) }
+        col.addView(status)
 
-        canvas.onStroke = { stroke ->
-            val ok = GestureRecognizer.pathLength(stroke) > 120f
-            setSaveEnabled(ok)
-            if (!ok) Toast.makeText(this, "Goresan terlalu pendek", Toast.LENGTH_SHORT).show()
-        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Ui.pill(this, "Ulangi", false) { canvas.clear() },
+            Ui.lp(0, -2, 1f, r = 6.dp(this)))
+        row.addView(Ui.pill(this, "Urungkan", false) { canvas.undo() },
+            Ui.lp(0, -2, 1f, l = 6.dp(this), r = 6.dp(this)))
+        saveBtn = Ui.pill(this, if (presetPkg != null) "Simpan" else "Pilih aplikasi", true) { onSave() }
+        row.addView(saveBtn, Ui.lp(0, -2, 1.3f, l = 6.dp(this)))
+        col.addView(row)
+
+        canvas.onChanged = { refreshState() }
+        refreshState()
         setContentView(Ui.page(this, col))
+    }
+
+    private fun refreshState() {
+        val n = canvas.strokes().size
+        val ok = n > 0 && GestureRecognizer.totalLength(canvas.strokes()) > 120f
+        setSaveEnabled(ok)
+        status.text = when {
+            n == 0 -> "Belum ada goresan"
+            !ok -> "$n goresan · terlalu pendek, gambar lebih besar"
+            else -> "$n goresan · jumlah & urutan goresan harus sama saat dipakai"
+        }
     }
 
     private fun setSaveEnabled(on: Boolean) {
@@ -63,10 +76,10 @@ class RegisterGestureActivity : Activity() {
     }
 
     private fun onSave() {
-        val stroke = ArrayList(canvas.points())
-        val norm = GestureRecognizer.normalize(stroke)
+        val stroke = ArrayList(canvas.strokes())
+        val norm = GestureRecognizer.normalizeStrokes(stroke)
         for (e in store.all()) {
-            if (GestureRecognizer.distanceTolerant(norm, e.points) < 0.12f) {
+            if (GestureRecognizer.distanceTolerant(norm, e.strokes) < 0.12f) {
                 Toast.makeText(this, "Terlalu mirip dengan gestur untuk ${e.label}. Gambar yang berbeda.", Toast.LENGTH_LONG).show()
                 return
             }
@@ -81,7 +94,7 @@ class RegisterGestureActivity : Activity() {
         }
     }
 
-    private fun pickApp(stroke: List<android.graphics.PointF>) {
+    private fun pickApp(stroke: List<List<android.graphics.PointF>>) {
         Ui.sheet(this) { col, dismiss ->
             col.addView(Ui.tv(this, "Pilih aplikasi", 20f, Ui.TEXT, true))
             val search = Ui.searchField(this)

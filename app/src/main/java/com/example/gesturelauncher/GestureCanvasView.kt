@@ -7,14 +7,17 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Toast
 import android.view.ViewOutlineProvider
 
 /** Kanvas gestur: kartu gelap membulat, grid titik, tinta bercahaya. */
 class GestureCanvasView(ctx: Context) : View(ctx) {
 
-    var onStroke: ((List<PointF>) -> Unit)? = null
+    /** Dipanggil tiap goresan selesai / berubah (tambah, urungkan, hapus). */
+    var onChanged: (() -> Unit)? = null
     private val d = ctx.resources.displayMetrics.density
-    private val pts = ArrayList<PointF>()
+    private val strokes = ArrayList<List<PointF>>()
+    private val cur = ArrayList<PointF>()
     private val path = Path()
 
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -36,26 +39,51 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
         clipToOutline = true
     }
 
-    fun points(): List<PointF> = pts
+    fun strokes(): List<List<PointF>> = strokes
 
-    fun clear() { pts.clear(); path.reset(); invalidate() }
+    fun clear() { strokes.clear(); cur.clear(); path.reset(); invalidate(); onChanged?.invoke() }
+
+    /** Hapus goresan terakhir. */
+    fun undo() {
+        if (strokes.isEmpty()) return
+        strokes.removeAt(strokes.size - 1)
+        rebuild(); invalidate(); onChanged?.invoke()
+    }
+
+    private fun rebuild() {
+        path.reset()
+        for (st in strokes) {
+            st.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
+        }
+    }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         parent?.requestDisallowInterceptTouchEvent(true)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                clear()
-                path.moveTo(e.x, e.y); pts.add(PointF(e.x, e.y))
+                if (strokes.size >= GestureRecognizer.MAX_STROKES) {
+                    Toast.makeText(context, "Maksimal ${GestureRecognizer.MAX_STROKES} goresan", Toast.LENGTH_SHORT).show()
+                    return false
+                }
+                cur.clear()
+                path.moveTo(e.x, e.y); cur.add(PointF(e.x, e.y))
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until e.historySize) {
                     path.lineTo(e.getHistoricalX(i), e.getHistoricalY(i))
-                    pts.add(PointF(e.getHistoricalX(i), e.getHistoricalY(i)))
+                    cur.add(PointF(e.getHistoricalX(i), e.getHistoricalY(i)))
                 }
-                path.lineTo(e.x, e.y); pts.add(PointF(e.x, e.y))
+                path.lineTo(e.x, e.y); cur.add(PointF(e.x, e.y))
                 invalidate()
             }
-            MotionEvent.ACTION_UP -> onStroke?.invoke(pts)
+            MotionEvent.ACTION_UP -> {
+                // abaikan ketukan/coretan sangat pendek
+                if (GestureRecognizer.pathLength(cur) >= 12 * d) strokes.add(ArrayList(cur))
+                cur.clear()
+                rebuild(); invalidate()
+                onChanged?.invoke()
+            }
+            MotionEvent.ACTION_CANCEL -> { cur.clear(); rebuild(); invalidate() }
         }
         return true
     }
@@ -68,7 +96,7 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
             while (x < width) { canvas.drawCircle(x, y, 1.5f * d, dot); x += step }
             y += step
         }
-        if (pts.isEmpty()) canvas.drawText("Gambar gestur di sini", width / 2f, height / 2f, hint)
+        if (strokes.isEmpty() && cur.isEmpty()) canvas.drawText("Gambar gestur di sini", width / 2f, height / 2f, hint)
         canvas.drawPath(path, glow)
         canvas.drawPath(path, core)
     }
