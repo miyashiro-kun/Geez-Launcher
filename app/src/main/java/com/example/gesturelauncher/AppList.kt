@@ -10,6 +10,7 @@ import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
+import com.google.android.material.R as MR
 
 data class AppItem(val pkg: String, val label: String, val icon: Drawable?)
 
@@ -52,16 +53,16 @@ class AppAdapter(
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.shape(Ui.CARD, 20.dp(ctx).toFloat(), Ui.STROKE, 1.dp(ctx))
-            setPadding(14.dp(ctx), 10.dp(ctx), 14.dp(ctx), 10.dp(ctx))
+            background = Ui.rippleBg(ctx, Ui.containerHigh(ctx), 20)
+            setPadding(16.dp(ctx), 10.dp(ctx), 12.dp(ctx), 10.dp(ctx))
             layoutParams = AbsListView.LayoutParams(-1, -2)
             setOnClickListener { onClick(item) }
             pressable()
         }
-        val icon = ImageView(ctx).apply { setImageDrawable(item.icon) }
-        row.addView(icon, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)))
-        row.addView(Ui.tv(ctx, item.label, 16f).apply { setPadding(16.dp(ctx), 0, 8.dp(ctx), 0); maxLines = 1 },
-            LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(ImageView(ctx).apply { setImageDrawable(item.icon) }, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)))
+        row.addView(Ui.text(ctx, item.label, MR.style.TextAppearance_Material3_BodyLarge).apply {
+            setPadding(16.dp(ctx), 0, 8.dp(ctx), 0); maxLines = 1
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         trailing?.invoke(item)?.let { row.addView(it) }
         return row
     }

@@ -1,27 +1,24 @@
 package com.example.gesturelauncher
 
-import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
-import android.view.ViewOutlineProvider
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
 
 /** Layar "Lihat aplikasi": pencarian, buka aplikasi, dan pintasan untuk membuat gestur. */
-class AppsActivity : Activity() {
+class AppsActivity : AppCompatActivity() {
 
     private lateinit var store: GestureStore
     private lateinit var adapter: AppAdapter
-    private lateinit var subtitle: android.widget.TextView
-    private val thumbs = HashMap<String, Bitmap>()
+    private val registered = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,14 +26,10 @@ class AppsActivity : Activity() {
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 16.dp(context), 20.dp(context), 0)
+            setPadding(16.dp(context), 4.dp(context), 16.dp(context), 0)
         }
-        col.addView(Ui.tv(this, "Aplikasi", 30f, Ui.TEXT, true))
-        subtitle = Ui.tv(this, "Memuat…", 14f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) }
-        col.addView(subtitle)
-
-        val search = Ui.searchField(this)
-        col.addView(search, Ui.lp(-1, -2, b = 14.dp(this)))
+        val search = Ui.search(this)
+        col.addView(search.layout, Ui.lp(-1, -2, b = 12.dp(this)))
 
         adapter = AppAdapter(this, { item -> trailingFor(item) }) { item ->
             val i = packageManager.getLaunchIntentForPackage(item.pkg)
@@ -44,7 +37,7 @@ class AppsActivity : Activity() {
         }
         val lv = ListView(this).apply {
             divider = ColorDrawable(Color.TRANSPARENT)
-            dividerHeight = 10.dp(context)
+            dividerHeight = 8.dp(context)
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             setPadding(0, 0, 0, 24.dp(context))
@@ -52,46 +45,48 @@ class AppsActivity : Activity() {
             this.adapter = this@AppsActivity.adapter
         }
         col.addView(lv, Ui.lp(-1, 0, 1f))
-        setContentView(Ui.page(this, col))
+        val root = Ui.screen(this, "Aplikasi", "Memuat…", col)
+        setContentView(root)
+        val subtitle = findSubtitle(root)
+        Ui.stagger(listOf(search.layout, lv), 80L)
 
-        search.doAfterTextChanged { adapter.filter(it?.toString() ?: "") }
+        search.edit.doAfterTextChanged { adapter.filter(it?.toString() ?: "") }
 
         Thread {
             val apps = AppRepo.load(this)
             runOnUiThread {
                 adapter.setItems(apps)
-                subtitle.text = "${apps.size} aplikasi terpasang"
+                subtitle?.text = "${apps.size} aplikasi terpasang"
             }
         }.start()
     }
 
+    /** Teks muted pertama pada header layar. */
+    private fun findSubtitle(root: View): TextView? {
+        val header = (root as LinearLayout).getChildAt(0) as LinearLayout
+        val tcol = header.getChildAt(1) as LinearLayout
+        return tcol.getChildAt(1) as? TextView
+    }
+
     override fun onResume() {
         super.onResume()
-        thumbs.clear()
-        for (e in store.all()) {
-            if (e.pkg in thumbs) continue
-            val f = store.imageFile(e.id)
-            if (f.exists()) BitmapFactory.decodeFile(f.absolutePath)?.let { thumbs[e.pkg] = it }
-        }
+        registered.clear()
+        for (e in store.all()) registered.add(e.pkg)
         if (::adapter.isInitialized) adapter.refresh()
     }
 
     private fun trailingFor(item: AppItem): View {
-        val bmp = thumbs[item.pkg]
-        if (bmp != null) {
-            return ImageView(this).apply {
-                setImageBitmap(bmp)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = Ui.shape(0xFF0F1530.toInt(), 12.dp(context).toFloat(), Ui.STROKE, 1.dp(context))
-                outlineProvider = ViewOutlineProvider.BACKGROUND
-                clipToOutline = true
-                layoutParams = LinearLayout.LayoutParams(42.dp(context), 42.dp(context))
-            }
+        if (item.pkg in registered) {
+            return Ui.badge(this, "Ada gestur")
         }
-        return Ui.chip(this, "＋ Gestur", true) {
+        val b: MaterialButton = Ui.button(this, "Gestur", Ui.Btn.TONAL, R.drawable.ic_add) {
             startActivity(Intent(this, RegisterGestureActivity::class.java)
                 .putExtra(RegisterGestureActivity.EXTRA_PKG, item.pkg)
                 .putExtra(RegisterGestureActivity.EXTRA_LABEL, item.label))
         }
+        b.minHeight = 40.dp(this)
+        b.insetTop = 0
+        b.insetBottom = 0
+        return b
     }
 }

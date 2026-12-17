@@ -8,8 +8,6 @@ import android.graphics.Path
 import android.graphics.PointF
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 
 class GestureStore(private val ctx: Context) {
 
@@ -22,6 +20,16 @@ class GestureStore(private val ctx: Context) {
     var sensitivity: Int
         get() = sp.getInt("sens", 50)
         set(v) { sp.edit().putInt("sens", v).apply() }
+
+    /** Jejak yang muncul saat menggambar gestur. */
+    var trailType: TrailType
+        get() = TrailType.fromId(sp.getString("trail", null))
+        set(v) { sp.edit().putString("trail", v.id).apply() }
+
+    /** Jeda (ms) menunggu goresan berikutnya sebelum gestur dibaca. */
+    var strokeGapMs: Int
+        get() = sp.getInt("gap", 600)
+        set(v) { sp.edit().putInt("gap", v).apply() }
 
     val tolerance: Float get() = 0.08f + (sensitivity / 100f) * 0.20f
 
@@ -70,34 +78,28 @@ class GestureStore(private val ctx: Context) {
     fun add(rawStrokes: List<List<PointF>>, pkg: String, label: String) {
         val norm = GestureRecognizer.normalizeStrokes(rawStrokes)
         val id = System.currentTimeMillis().toString()
-        // simpan gambar tinta gestur
-        FileOutputStream(imageFile(id)).use { thumbnail(norm).compress(Bitmap.CompressFormat.PNG, 100, it) }
         save(all() + Entry(id, pkg, label, norm))
     }
 
     fun remove(id: String) {
         save(all().filter { it.id != id })
-        imageFile(id).delete()
     }
 
-    fun imageFile(id: String): File = File(ctx.filesDir, "gesture_$id.png")
-
-    private fun thumbnail(norm: List<List<PointF>>): Bitmap {
-        val s = 256
-        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    /** Gambar gestur (transparan) untuk daftar; digambar ulang dari data sehingga ikut warna tema. */
+    fun render(e: Entry, size: Int, ink: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(0xFF0F1530.toInt())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 12f
+            strokeWidth = size * 0.06f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = 0xFFB8FF5A.toInt()
+            color = ink
         }
         val path = Path()
-        for (st in norm) st.forEachIndexed { i, p ->
-            val x = (p.x * 0.8f + 0.5f) * s
-            val y = (p.y * 0.8f + 0.5f) * s
+        for (st in e.strokes) st.forEachIndexed { i, p ->
+            val x = (p.x * 0.76f + 0.5f) * size
+            val y = (p.y * 0.76f + 0.5f) * size
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         c.drawPath(path, paint)

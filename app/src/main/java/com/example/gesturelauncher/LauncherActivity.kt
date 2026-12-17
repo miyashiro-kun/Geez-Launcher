@@ -1,6 +1,5 @@
 package com.example.gesturelauncher
 
-import android.app.Activity
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
@@ -12,16 +11,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.google.android.material.R as MR
 
-class LauncherActivity : Activity() {
+class LauncherActivity : AppCompatActivity() {
 
     private companion object {
         const val HOST_ID = 1024
@@ -77,6 +79,11 @@ class LauncherActivity : Activity() {
         try { host.startListening() } catch (_: Exception) {}
         WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
         loadWidgets()
+        layer.strokeGapMs = store.strokeGapMs.toLong()
+        if (layer.tag != store.trailType) {
+            layer.tag = store.trailType
+            layer.trail = store.trailType.create(resources.displayMetrics.density)
+        }
         applyWallpaperTheme()
     }
 
@@ -104,14 +111,16 @@ class LauncherActivity : Activity() {
 
     private fun showMenu() {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.tv(this, "Menu", 22f, Ui.TEXT, true), Ui.lp(-1, -2, b = 18.dp(this)))
+            col.addView(Ui.headline(this, "Menu"), Ui.lp(-1, -2, b = 20.dp(this)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val w = Ui.lp(0, -2, 1f)
-            row.addView(Ui.tile(this, "🖼️", "Wallpaper") { dismiss(); openWallpaper() }, w)
-            row.addView(Ui.tile(this, "🧩", "Widget") { dismiss(); showWidgetSheet() }, Ui.lp(0, -2, 1f))
-            row.addView(Ui.tile(this, "📱", "Aplikasi") { dismiss(); startActivity(Intent(this, AppsActivity::class.java)) }, Ui.lp(0, -2, 1f))
-            row.addView(Ui.tile(this, "⚙️", "Pengaturan") { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }, Ui.lp(0, -2, 1f))
+            val tiles = listOf<View>(
+                Ui.tile(this, R.drawable.ic_wallpaper, "Wallpaper") { dismiss(); openWallpaper() },
+                Ui.tile(this, R.drawable.ic_widgets, "Widget") { dismiss(); showWidgetSheet() },
+                Ui.tile(this, R.drawable.ic_settings, "Pengaturan") { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }
+            )
+            for (t in tiles) row.addView(t, Ui.lp(0, -2, 1f))
             col.addView(row)
+            Ui.popIn(tiles)
         }
     }
 
@@ -161,22 +170,26 @@ class LauncherActivity : Activity() {
 
     private fun showWidgetSheet() {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.tv(this, "Widget", 22f, Ui.TEXT, true))
+            col.addView(Ui.headline(this, "Widget"))
             val ids = widgetIds()
-            col.addView(Ui.tv(this,
-                if (ids.isEmpty()) "Belum ada widget di layar." else "${ids.size} widget di layar. Tekan-tahan widget juga bisa menghapusnya.",
-                13f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 14.dp(context)) })
+            col.addView(Ui.muted(this,
+                if (ids.isEmpty()) "Belum ada widget di layar." else "${ids.size} widget di layar. Tekan-tahan widget juga bisa menghapusnya.")
+                .apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) })
+            val rows = ArrayList<View>()
             for (id in ids) {
                 val row = LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.shape(Ui.CARD, 18.dp(context).toFloat(), Ui.STROKE, 1.dp(context))
-                    setPadding(16.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+                    background = Ui.shape(Ui.containerHigh(context), 20.dp(context).toFloat())
+                    setPadding(20.dp(context), 6.dp(context), 8.dp(context), 6.dp(context))
                 }
-                row.addView(Ui.tv(this, "🧩  ${widgetName(id)}", 15f).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
-                row.addView(Ui.chip(this, "Hapus") { dismiss(); confirmRemove(id) })
+                row.addView(Ui.body(this, widgetName(id)).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
+                row.addView(Ui.iconButton(this, R.drawable.ic_delete, "Hapus") { dismiss(); confirmRemove(id) })
                 col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
+                rows.add(row)
             }
-            col.addView(Ui.pill(this, "＋  Tambah widget", true) { dismiss(); pickWidget() }, Ui.lp(-1, -2, t = 8.dp(this)))
+            col.addView(Ui.button(this, "Tambah widget", Ui.Btn.FILLED, R.drawable.ic_add) { dismiss(); pickWidget() },
+                Ui.lp(-1, -2, t = 8.dp(this)))
+            Ui.stagger(rows, 40L)
         }
     }
 

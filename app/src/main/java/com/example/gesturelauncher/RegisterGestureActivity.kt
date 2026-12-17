@@ -1,16 +1,17 @@
 package com.example.gesturelauncher
 
-import android.app.Activity
-import android.os.Bundle
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
 
-class RegisterGestureActivity : Activity() {
+class RegisterGestureActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PKG = "pkg"
@@ -19,7 +20,7 @@ class RegisterGestureActivity : Activity() {
 
     private lateinit var store: GestureStore
     private lateinit var canvas: GestureCanvasView
-    private lateinit var saveBtn: TextView
+    private lateinit var saveBtn: MaterialButton
     private lateinit var status: TextView
     private var presetPkg: String? = null
     private var presetLabel: String? = null
@@ -32,47 +33,42 @@ class RegisterGestureActivity : Activity() {
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 16.dp(context), 20.dp(context), 20.dp(context))
+            setPadding(16.dp(context), 4.dp(context), 16.dp(context), 16.dp(context))
         }
-        col.addView(Ui.tv(this, "Daftarkan gestur", 30f, Ui.TEXT, true))
-        val sub = if (presetLabel != null) "Untuk $presetLabel · boleh beberapa goresan"
-        else "Boleh beberapa goresan (mis. G lalu T), lalu pilih aplikasinya"
-        col.addView(Ui.tv(this, sub, 14f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) })
-
         canvas = GestureCanvasView(this)
-        col.addView(canvas, Ui.lp(-1, 0, 1f, b = 16.dp(this)))
+        col.addView(canvas, Ui.lp(-1, 0, 1f, b = 12.dp(this)))
 
-        status = Ui.tv(this, "", 13f, Ui.MUTED).apply { setPadding(0, 0, 0, 10.dp(context)) }
+        status = Ui.muted(this, "").apply { setPadding(8.dp(context), 0, 8.dp(context), 12.dp(context)) }
         col.addView(status)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Ui.pill(this, "Ulangi", false) { canvas.clear() },
-            Ui.lp(0, -2, 1f, r = 6.dp(this)))
-        row.addView(Ui.pill(this, "Urungkan", false) { canvas.undo() },
-            Ui.lp(0, -2, 1f, l = 6.dp(this), r = 6.dp(this)))
-        saveBtn = Ui.pill(this, if (presetPkg != null) "Simpan" else "Pilih aplikasi", true) { onSave() }
-        row.addView(saveBtn, Ui.lp(0, -2, 1.3f, l = 6.dp(this)))
+        val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        row.addView(Ui.iconButton(this, R.drawable.ic_refresh, "Ulangi dari awal", tonal = true) { canvas.clear() },
+            Ui.lp(-2, -2, r = 8.dp(this)))
+        row.addView(Ui.iconButton(this, R.drawable.ic_undo, "Urungkan goresan terakhir", tonal = true) { canvas.undo() },
+            Ui.lp(-2, -2, r = 12.dp(this)))
+        saveBtn = Ui.button(this, if (presetPkg != null) "Simpan gestur" else "Pilih aplikasi",
+            Ui.Btn.FILLED, R.drawable.ic_add) { onSave() }
+        row.addView(saveBtn, Ui.lp(0, -2, 1f))
         col.addView(row)
 
         canvas.onChanged = { refreshState() }
         refreshState()
-        setContentView(Ui.page(this, col))
+
+        val sub = if (presetLabel != null) "Untuk $presetLabel · boleh beberapa goresan"
+        else "Boleh beberapa goresan, mis. G lalu T"
+        setContentView(Ui.screen(this, "Daftarkan gestur", sub, col))
+        Ui.stagger(listOf(canvas, status, row), 80L)
     }
 
     private fun refreshState() {
         val n = canvas.strokes().size
         val ok = n > 0 && GestureRecognizer.totalLength(canvas.strokes()) > 120f
-        setSaveEnabled(ok)
+        saveBtn.isEnabled = ok
         status.text = when {
             n == 0 -> "Belum ada goresan"
             !ok -> "$n goresan · terlalu pendek, gambar lebih besar"
-            else -> "$n goresan · jumlah & urutan goresan harus sama saat dipakai"
+            else -> "$n goresan · jumlah dan urutan goresan harus sama saat dipakai"
         }
-    }
-
-    private fun setSaveEnabled(on: Boolean) {
-        saveBtn.isEnabled = on
-        saveBtn.alpha = if (on) 1f else 0.4f
     }
 
     private fun onSave() {
@@ -96,9 +92,9 @@ class RegisterGestureActivity : Activity() {
 
     private fun pickApp(stroke: List<List<android.graphics.PointF>>) {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.tv(this, "Pilih aplikasi", 20f, Ui.TEXT, true))
-            val search = Ui.searchField(this)
-            col.addView(search, Ui.lp(-1, -2, t = 14.dp(this), b = 12.dp(this)))
+            col.addView(Ui.headline(this, "Pilih aplikasi"))
+            val search = Ui.search(this)
+            col.addView(search.layout, Ui.lp(-1, -2, t = 14.dp(this), b = 12.dp(this)))
             val adapter = AppAdapter(this, null) { item ->
                 store.add(stroke, item.pkg, item.label)
                 Toast.makeText(this, "Tersimpan: ${item.label}", Toast.LENGTH_SHORT).show()
@@ -113,7 +109,7 @@ class RegisterGestureActivity : Activity() {
                 this.adapter = adapter
             }
             col.addView(lv, Ui.lp(-1, (resources.displayMetrics.heightPixels * 0.5).toInt()))
-            search.doAfterTextChanged { adapter.filter(it?.toString() ?: "") }
+            search.edit.doAfterTextChanged { adapter.filter(it?.toString() ?: "") }
             Thread {
                 val apps = AppRepo.load(this)
                 runOnUiThread { adapter.setItems(apps) }

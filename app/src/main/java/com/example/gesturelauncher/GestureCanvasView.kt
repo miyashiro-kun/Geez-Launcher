@@ -20,21 +20,22 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
     private val cur = ArrayList<PointF>()
     private val path = Path()
 
+    private val primary = Ui.primary(ctx)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 30f; color = 0x33B8FF5A
+        style = Paint.Style.STROKE; strokeWidth = 16 * d; color = withAlpha(primary, 0.22f)
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 10f; color = Ui.ACCENT
+        style = Paint.Style.STROKE; strokeWidth = 5 * d; color = primary
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22FFFFFF }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Ui.onSurface(ctx), 0.10f) }
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x66FFFFFF; textSize = 16 * d; textAlign = Paint.Align.CENTER
+        color = withAlpha(Ui.onSurfaceVariant(ctx), 0.8f); textSize = 16 * d; textAlign = Paint.Align.CENTER
     }
 
     init {
-        background = Ui.shape(0xFF0F1530.toInt(), 28 * d, Ui.STROKE, 1.dp(ctx))
+        background = Ui.shape(Ui.containerHighest(ctx), 28 * d)
         outlineProvider = ViewOutlineProvider.BACKGROUND
         clipToOutline = true
     }
@@ -96,7 +97,7 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
             while (x < width) { canvas.drawCircle(x, y, 1.5f * d, dot); x += step }
             y += step
         }
-        if (strokes.isEmpty() && cur.isEmpty()) canvas.drawText("Gambar gestur di sini", width / 2f, height / 2f, hint)
+        if (strokes.isEmpty() && cur.isEmpty()) canvas.drawText("Gambar gestur di sini · boleh beberapa goresan", width / 2f, height / 2f, hint)
         canvas.drawPath(path, glow)
         canvas.drawPath(path, core)
     }
