@@ -22,6 +22,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
     /** Dipanggil setelah semua goresan selesai (jeda [strokeGapMs] tanpa goresan baru). */
     var onGesture: ((List<List<PointF>>) -> Unit)? = null
     var onLongPress: (() -> Unit)? = null
+    var onTap: (() -> Unit)? = null
     var strokeGapMs: Long = 600L
 
     var inkColor: Int = Color.WHITE
@@ -93,6 +94,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
                     val stroke = ArrayList(pts)
                     // ketukan / goresan terlalu pendek diabaikan
                     if (GestureRecognizer.pathLength(stroke) >= slop * 2f) strokes.add(stroke)
+                    else if (strokes.isEmpty()) onTap?.invoke()
                     if (strokes.size >= GestureRecognizer.MAX_STROKES) commit()
                     else if (strokes.isNotEmpty()) handler.postDelayed(commitRunnable, strokeGapMs)
                     else { trail.clear(); pts.clear() }

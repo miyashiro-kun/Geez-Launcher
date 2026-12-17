@@ -3,6 +3,7 @@ package com.ian.geezlauncher
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -14,6 +15,8 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -26,6 +29,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private companion object {
         const val HOST_ID = 1024
+        const val HANDLE = 30
         const val REQ_CONFIG = 2
         const val REQ_BIND = 3
     }
@@ -35,7 +39,12 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var awm: AppWidgetManager
     private lateinit var layer: GestureLayer
     private lateinit var grid: WidgetGrid
-    private lateinit var trash: LinearLayout
+    private lateinit var trash: TrashView
+    private lateinit var handle: View
+    private lateinit var edgeFlash: EdgeFlashView
+    private lateinit var ghost: View
+    private var selId = -1
+    private var selView: WidgetHostView? = null
     private var pendingId = -1
     private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, _ -> applyWallpaperTheme() }
 
@@ -52,21 +61,31 @@ class LauncherActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
         grid = WidgetGrid(this)
-        trash = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        trash = TrashView(this)
+        val d = resources.displayMetrics.density
+        handle = View(this).apply {
             visibility = View.GONE
-            addView(android.widget.ImageView(context).apply {
-                setImageResource(R.drawable.ic_delete)
-                imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            }, LinearLayout.LayoutParams(32.dp(context), 32.dp(context)))
-            addView(android.widget.TextView(context).apply {
-                text = "Hapus"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            })
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Ui.primary(context)); setStroke((3 * d).toInt(), Color.WHITE)
+            }
+            elevation = 6 * d
+        }
+        ghost = View(this).apply {
+            visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 20 * d
+                setColor(withAlpha(Ui.primary(context), 0.25f)); setStroke((2 * d).toInt(), Ui.primary(context))
+            }
         }
         layer = GestureLayer(this)
         layer.addView(grid, FrameLayout.LayoutParams(-1, -1))
-        layer.addView(trash, FrameLayout.LayoutParams(-1, 112.dp(this), Gravity.BOTTOM))
+        layer.addView(ghost, FrameLayout.LayoutParams(0, 0))
+        layer.addView(handle, FrameLayout.LayoutParams(HANDLE.dp(this), HANDLE.dp(this)))
+        layer.addView(trash, FrameLayout.LayoutParams(-1, 170.dp(this), Gravity.BOTTOM))
+        setupResizeHandle()
+        edgeFlash = EdgeFlashView(this)
+        layer.addView(edgeFlash, FrameLayout.LayoutParams(-1, -1))
         setContentView(layer)
 
         ViewCompat.setOnApplyWindowInsetsListener(layer) { _, insets ->
@@ -76,11 +95,12 @@ class LauncherActivity : AppCompatActivity() {
             insets
         }
 
-        layer.onLongPress = { showMenu() }
+        layer.onLongPress = { deselect(); showMenu() }
+        layer.onTap = { deselect() }
         layer.onGesture = { strokes ->
             val hit = GestureRecognizer.match(strokes, store.all(), store.tolerance)
             if (hit == null) {
-                Toast.makeText(this, "Gestur tidak dikenali", Toast.LENGTH_SHORT).show()
+                edgeFlash.flash()
             } else {
                 val i = packageManager.getLaunchIntentForPackage(hit.pkg)
                 if (i == null) Toast.makeText(this, "${hit.label} tidak ditemukan", Toast.LENGTH_SHORT).show()
@@ -104,6 +124,7 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        deselect()
         try { host.stopListening() } catch (_: Exception) {}
         WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener)
     }
@@ -157,25 +178,33 @@ class LauncherActivity : AppCompatActivity() {
         getSharedPreferences("widgets", MODE_PRIVATE).edit().putString("ids", ids.joinToString(",")).apply()
 
     private fun loadWidgets() {
+        deselect()
         grid.cols = GridPrefs.cols(this)
         grid.rows = GridPrefs.rows(this)
         grid.removeAllViews()
         grid.post { placeWidgets() }
     }
 
+    private fun spanW(i: AppWidgetProviderInfo) =
+        (if (Build.VERSION.SDK_INT >= 31 && i.targetCellWidth > 0) i.targetCellWidth else span(i.minWidth, grid.cellW)).coerceIn(1, grid.cols)
+
+    private fun spanH(i: AppWidgetProviderInfo) =
+        (if (Build.VERSION.SDK_INT >= 31 && i.targetCellHeight > 0) i.targetCellHeight else span(i.minHeight, grid.cellH)).coerceIn(1, grid.rows)
+
     private fun placeWidgets() {
         if (grid.width == 0) { grid.post { placeWidgets() }; return }
+        deselect()
         grid.removeAllViews()
         val ids = widgetIds()
         val valid = ArrayList<Int>()
-        // yang sudah punya posisi ditempatkan lebih dulu
+        val alpha = GridPrefs.bg(this) / 100f
         for (id in ids.sortedBy { if (GridPrefs.cell(this, it) == null) 1 else 0 }) {
             val info = awm.getAppWidgetInfo(id)
             if (info == null) { host.deleteAppWidgetId(id); GridPrefs.remove(this, id); continue }
             valid.add(id)
             val saved = GridPrefs.cell(this, id)
-            val w = (saved?.w ?: span(info.minWidth, grid.cellW)).coerceIn(1, grid.cols)
-            val h = (saved?.h ?: span(info.minHeight, grid.cellH)).coerceIn(1, grid.rows)
+            val w = (saved?.w ?: spanW(info)).coerceIn(1, grid.cols)
+            val h = (saved?.h ?: spanH(info)).coerceIn(1, grid.rows)
             val used = grid.cells()
             val wanted = saved?.let { Cell(it.c.coerceIn(0, grid.cols - w), it.r.coerceIn(0, grid.rows - h), w, h) }
             val cell = wanted?.takeIf { x -> used.none { it.overlaps(x) } }
@@ -187,52 +216,141 @@ class LauncherActivity : AppCompatActivity() {
             if (saved == null) GridPrefs.save(this, id, cell)
             val hv = host.createView(this, id, info) as WidgetHostView
             hv.setAppWidget(id, info)
+            if (alpha > 0f) hv.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 20.dp(this@LauncherActivity).toFloat()
+                setColor(withAlpha(Color.BLACK, alpha))
+            }
             hv.tag = cell
             bindDrag(hv, id)
             grid.addView(hv)
-            hv.post {
-                val d = resources.displayMetrics.density
-                val wd = (hv.width / d).toInt()
-                val hd = (hv.height / d).toInt()
-                hv.updateAppWidgetSize(null, wd, hd, wd, hd)
-            }
+            notifySize(hv)
         }
         if (valid.size != ids.size) saveIds(ids.filter { it in valid })
     }
 
+    private fun notifySize(hv: WidgetHostView) = hv.post {
+        val d = resources.displayMetrics.density
+        val wd = (hv.width / d).toInt()
+        val hd = (hv.height / d).toInt()
+        hv.updateAppWidgetSize(null, wd, hd, wd, hd)
+    }
+
     private fun span(minPx: Int, cellPx: Int) = (minPx + cellPx - 1) / maxOf(cellPx, 1)
-
-    private fun overTrash(rawY: Float): Boolean {
-        val p = IntArray(2)
-        trash.getLocationOnScreen(p)
-        return rawY >= p[1]
-    }
-
-    private fun trashColor(active: Boolean) {
-        trash.setBackgroundColor(if (active) 0xEEB3261E.toInt() else 0xAA000000.toInt())
-    }
 
     private fun bindDrag(hv: WidgetHostView, id: Int) {
         hv.onDragStart = {
+            deselect()
             hv.bringToFront()
             hv.animate().scaleX(1.04f).scaleY(1.04f).alpha(0.9f).setDuration(120).start()
-            trashColor(false)
-            trash.visibility = View.VISIBLE
+            trash.show()
         }
-        hv.onDragMove = { _, y -> trashColor(overTrash(y)) }
-        hv.onDragEnd = { _, y, dx, dy, cancelled ->
-            val delete = !cancelled && overTrash(y)
-            trash.visibility = View.GONE
-            val target = if (cancelled || delete) null else grid.target(hv, dx, dy)
+        hv.onDragMove = { x, y -> trash.update(x, y) }
+        hv.onDragEnd = { x, y, dx, dy, cancelled ->
+            trash.update(x, y)
+            val delete = !cancelled && trash.over
+            trash.hide()
             hv.animate().cancel()
-            hv.scaleX = 1f; hv.scaleY = 1f; hv.alpha = 1f
-            hv.translationX = 0f; hv.translationY = 0f
-            if (delete) hv.post { removeWidget(id) }
-            else if (target != null) {
-                hv.tag = target
-                GridPrefs.save(this, id, target)
-                grid.requestLayout()
+            if (delete) {
+                // widget "tersedot" ke tempat sampah
+                hv.animate().scaleX(0f).scaleY(0f).alpha(0f).setDuration(200)
+                    .withEndAction { removeWidget(id) }.start()
+            } else {
+                val target = if (cancelled) null else grid.target(hv, dx, dy)
+                hv.scaleX = 1f; hv.scaleY = 1f; hv.alpha = 1f
+                hv.translationX = 0f; hv.translationY = 0f
+                if (!cancelled && hypot(dx, dy) < 10.dp(this)) select(hv, id)   // tahan lalu lepas = pilih (bisa di-resize)
+                else if (target != null) {
+                    hv.tag = target
+                    GridPrefs.save(this, id, target)
+                    grid.requestLayout()
+                    notifySize(hv)
+                }
             }
+        }
+    }
+
+    // ---------- resize ----------
+
+    private fun select(hv: WidgetHostView, id: Int) {
+        deselect()
+        val info = awm.getAppWidgetInfo(id) ?: return
+        selView = hv; selId = id
+        hv.foreground = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 20.dp(this@LauncherActivity).toFloat()
+            setColor(Color.TRANSPARENT); setStroke(2.dp(this@LauncherActivity), Ui.primary(this@LauncherActivity))
+        }
+        hv.bringToFront()
+        if (info.resizeMode == AppWidgetProviderInfo.RESIZE_NONE) {
+            Toast.makeText(this, "Widget ini tidak bisa diubah ukurannya", Toast.LENGTH_SHORT).show()
+            return
+        }
+        handle.visibility = View.VISIBLE
+        positionHandle()
+    }
+
+    private fun deselect() {
+        selView?.foreground = null
+        selView = null; selId = -1
+        handle.visibility = View.GONE
+        ghost.visibility = View.GONE
+    }
+
+    private fun positionHandle() {
+        val v = selView ?: return
+        val half = HANDLE.dp(this) / 2f
+        handle.translationX = v.right - half
+        handle.translationY = v.bottom - half
+    }
+
+    private fun showGhost(c: Cell) {
+        val r = grid.rectOf(c)
+        val lp = ghost.layoutParams as FrameLayout.LayoutParams
+        lp.width = r.width(); lp.height = r.height()
+        ghost.layoutParams = lp
+        ghost.translationX = r.left.toFloat(); ghost.translationY = r.top.toFloat()
+        ghost.visibility = View.VISIBLE
+    }
+
+    private fun setupResizeHandle() {
+        var rx = 0f
+        var ry = 0f
+        var start: Cell? = null
+        var targetCell: Cell? = null
+        handle.setOnTouchListener { v, e ->
+            val hv = selView ?: return@setOnTouchListener false
+            val info = awm.getAppWidgetInfo(selId) ?: return@setOnTouchListener false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.parent.requestDisallowInterceptTouchEvent(true)
+                    rx = e.rawX; ry = e.rawY
+                    start = (hv.tag as Cell).copy(); targetCell = start
+                    showGhost(start!!)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val s = start ?: return@setOnTouchListener true
+                    var w = ((s.w * grid.cellW + e.rawX - rx) / grid.cellW).roundToInt().coerceIn(1, grid.cols - s.c)
+                    var h = ((s.h * grid.cellH + e.rawY - ry) / grid.cellH).roundToInt().coerceIn(1, grid.rows - s.r)
+                    if (info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL == 0) w = s.w
+                    if (info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL == 0) h = s.h
+                    val minW = if (info.minResizeWidth > 0) span(info.minResizeWidth, grid.cellW) else 1
+                    val minH = if (info.minResizeHeight > 0) span(info.minResizeHeight, grid.cellH) else 1
+                    w = maxOf(w, minOf(minW, s.w)); h = maxOf(h, minOf(minH, s.h))
+                    val cand = Cell(s.c, s.r, w, h)
+                    if (grid.cells(hv).none { it.overlaps(cand) }) { targetCell = cand; showGhost(cand) }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val t = targetCell
+                    ghost.visibility = View.GONE
+                    if (t != null && e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        hv.tag = t
+                        GridPrefs.save(this, selId, t)
+                        grid.requestLayout()
+                        notifySize(hv)
+                        grid.post { positionHandle() }
+                    }
+                }
+            }
+            true
         }
     }
 
@@ -273,19 +391,22 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun pickWidget() {
         WidgetPicker.show(this) { info ->
-            val w = span(info.minWidth, grid.cellW).coerceIn(1, grid.cols)
-            val h = span(info.minHeight, grid.cellH).coerceIn(1, grid.rows)
-            if (grid.freeSlot(w, h, grid.cells()) == null && grid.freeSlot(1, 1, grid.cells()) == null) {
-                Toast.makeText(this, "Grid penuh. Hapus widget atau perbesar grid.", Toast.LENGTH_SHORT).show()
+            if (grid.freeSlot(spanW(info), spanH(info), grid.cells()) == null && grid.freeSlot(1, 1, grid.cells()) == null) {
+                Toast.makeText(this, "Grid penuh. Hapus widget atau perbesar grid di Pengaturan.", Toast.LENGTH_LONG).show()
                 return@show
             }
             val id = host.allocateAppWidgetId()
             pendingId = id
-            if (awm.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) configureOrAdd(id)
-            else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile), REQ_BIND)
+            try {
+                if (awm.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) configureOrAdd(id)
+                else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile), REQ_BIND)
+            } catch (e: Exception) {
+                host.deleteAppWidgetId(id); pendingId = -1
+                Toast.makeText(this, "Widget ini tidak bisa dipasang (${e.javaClass.simpleName})", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -295,6 +416,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun addWidgetId(id: Int) {
+        pendingId = -1
         val ids = widgetIds()
         if (id !in ids) ids.add(id)
         saveIds(ids)
@@ -313,17 +435,31 @@ class LauncherActivity : AppCompatActivity() {
         val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId) ?: pendingId
         if (id == -1) return
         when (requestCode) {
-            REQ_BIND -> if (resultCode == RESULT_OK) configureOrAdd(id) else host.deleteAppWidgetId(id)
-            REQ_CONFIG -> if (resultCode == RESULT_OK) addWidgetId(id) else host.deleteAppWidgetId(id)
+            REQ_BIND -> if (resultCode == RESULT_OK) configureOrAdd(id) else cancelPending(id)
+            REQ_CONFIG -> {
+                val optional = Build.VERSION.SDK_INT >= 28 && (awm.getAppWidgetInfo(id)?.widgetFeatures ?: 0) and
+                    AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+                if (resultCode == RESULT_OK || optional) addWidgetId(id) else cancelPending(id)
+            }
         }
     }
 
+    private fun cancelPending(id: Int) { host.deleteAppWidgetId(id); pendingId = -1 }
+
     private fun configureOrAdd(id: Int) {
-        val info = awm.getAppWidgetInfo(id) ?: return
-        if (info.configure != null) {
-            host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
-        } else {
-            addWidgetId(id)
+        val info = awm.getAppWidgetInfo(id)
+        if (info == null) {
+            cancelPending(id)
+            Toast.makeText(this, "Widget tidak tersedia", Toast.LENGTH_SHORT).show()
+            return
         }
+        if (info.configure != null) {
+            try {
+                host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+            } catch (e: Exception) {
+                // layar konfigurasi tidak bisa dibuka: pasang dengan pengaturan bawaan
+                addWidgetId(id)
+            }
+        } else addWidgetId(id)
     }
 }

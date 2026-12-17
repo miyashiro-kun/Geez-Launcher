@@ -21,7 +21,11 @@ object WidgetPicker {
 
     fun show(act: Activity, onPick: (AppWidgetProviderInfo) -> Unit) {
         val pm = act.packageManager
-        val all = AppWidgetManager.getInstance(act).installedProviders.map {
+        val all = AppWidgetManager.getInstance(act).installedProviders.filter {
+            (it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0 &&
+                !(android.os.Build.VERSION.SDK_INT >= 28 &&
+                    (it.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER) != 0)
+        }.map {
             val pkg = it.provider.packageName
             val app = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
             Item(it, it.loadLabel(pm), app)

@@ -182,6 +182,10 @@ class SettingsActivity : AppCompatActivity() {
                 badge.text = size()
             })
         }
+        b.addView(Ui.muted(this, "Latar semi-transparan di belakang widget (0 = mati)"), Ui.lp(-1, -2, t = 8.dp(this)))
+        b.addView(slider(0f, 80f, 5f, GridPrefs.bg(this).toFloat()) { v ->
+            GridPrefs.prefs(this).edit().putInt("bg", v.toInt()).apply()
+        })
         return c
     }
 

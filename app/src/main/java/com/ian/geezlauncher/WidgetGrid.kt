@@ -24,6 +24,7 @@ object GridPrefs {
     fun prefs(ctx: Context) = ctx.getSharedPreferences("widgets", Context.MODE_PRIVATE)
     fun cols(ctx: Context) = prefs(ctx).getInt("cols", 4).coerceIn(COLS)
     fun rows(ctx: Context) = prefs(ctx).getInt("rows", 5).coerceIn(ROWS)
+    fun bg(ctx: Context) = prefs(ctx).getInt("bg", 25).coerceIn(0, 80)
     fun cell(ctx: Context, id: Int): Cell? {
         val p = prefs(ctx).getString("pos_$id", null)?.split(",")?.mapNotNull { it.toIntOrNull() } ?: return null
         return if (p.size == 4) Cell(p[0], p[1], p[2], p[3]) else null
@@ -72,10 +73,15 @@ class WidgetGrid(ctx: Context) : ViewGroup(ctx) {
         for (i in 0 until childCount) {
             val v = getChildAt(i)
             val x = v.tag as Cell
-            val left = paddingLeft + x.c * cellW + gap
-            val top = paddingTop + x.r * cellH + gap
-            v.layout(left, top, left + v.measuredWidth, top + v.measuredHeight)
+            val rc = rectOf(x)
+            v.layout(rc.left, rc.top, rc.left + v.measuredWidth, rc.top + v.measuredHeight)
         }
+    }
+
+    fun rectOf(x: Cell): android.graphics.Rect {
+        val l = paddingLeft + x.c * cellW + gap
+        val t = paddingTop + x.r * cellH + gap
+        return android.graphics.Rect(l, t, l + x.w * cellW - gap * 2, t + x.h * cellH - gap * 2)
     }
 
     /** Sel tujuan setelah view digeser; null jika menabrak widget lain. */
