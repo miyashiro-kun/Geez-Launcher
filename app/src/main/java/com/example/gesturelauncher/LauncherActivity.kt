@@ -1,16 +1,18 @@
 package com.example.gesturelauncher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.graphics.ColorUtils
@@ -48,7 +50,7 @@ class LauncherActivity : Activity() {
 
         widgetBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layer = GestureLayer(this)
-        layer.addView(widgetBox, android.widget.FrameLayout.LayoutParams(-1, -2))
+        layer.addView(widgetBox, FrameLayout.LayoutParams(-1, -2))
         setContentView(layer)
 
         ViewCompat.setOnApplyWindowInsetsListener(layer) { _, insets ->
@@ -93,28 +95,32 @@ class LauncherActivity : Activity() {
         val colors = WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
         val light = colors?.let { ColorUtils.calculateLuminance(it.primaryColor.toArgb()) > 0.5 } ?: false
         val c = WindowInsetsControllerCompat(window, window.decorView)
-        c.isAppearanceLightStatusBars = light       // wallpaper terang -> ikon gelap
+        c.isAppearanceLightStatusBars = light
         c.isAppearanceLightNavigationBars = light
         layer.inkColor = if (light) 0xFF1B1B1F.toInt() else Color.WHITE
     }
 
-    // ---------- menu tekan-tahan ----------
+    // ---------- menu tekan-tahan (bottom sheet) ----------
 
     private fun showMenu() {
-        AlertDialog.Builder(this)
-            .setItems(arrayOf("Wallpaper", "Widget", "Hapus widget", "Pengaturan launcher")) { _, i ->
-                when (i) {
-                    0 -> try {
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "Pemilih wallpaper tidak tersedia", Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> pickWidget()
-                    2 -> removeWidgetDialog()
-                    3 -> startActivity(Intent(this, SettingsActivity::class.java))
-                }
-            }
-            .show()
+        Ui.sheet(this) { col, dismiss ->
+            col.addView(Ui.tv(this, "Menu", 22f, Ui.TEXT, true), Ui.lp(-1, -2, b = 18.dp(this)))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val w = Ui.lp(0, -2, 1f)
+            row.addView(Ui.tile(this, "🖼️", "Wallpaper") { dismiss(); openWallpaper() }, w)
+            row.addView(Ui.tile(this, "🧩", "Widget") { dismiss(); showWidgetSheet() }, Ui.lp(0, -2, 1f))
+            row.addView(Ui.tile(this, "📱", "Aplikasi") { dismiss(); startActivity(Intent(this, AppsActivity::class.java)) }, Ui.lp(0, -2, 1f))
+            row.addView(Ui.tile(this, "⚙️", "Pengaturan") { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }, Ui.lp(0, -2, 1f))
+            col.addView(row)
+        }
+    }
+
+    private fun openWallpaper() {
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Pemilih wallpaper tidak tersedia", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---------- widget ----------
@@ -150,6 +156,30 @@ class LauncherActivity : Activity() {
         if (valid.size != ids.size) saveIds(valid)
     }
 
+    private fun widgetName(id: Int): String =
+        awm.getAppWidgetInfo(id)?.loadLabel(packageManager)?.toString() ?: "Widget $id"
+
+    private fun showWidgetSheet() {
+        Ui.sheet(this) { col, dismiss ->
+            col.addView(Ui.tv(this, "Widget", 22f, Ui.TEXT, true))
+            val ids = widgetIds()
+            col.addView(Ui.tv(this,
+                if (ids.isEmpty()) "Belum ada widget di layar." else "${ids.size} widget di layar. Tekan-tahan widget juga bisa menghapusnya.",
+                13f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 14.dp(context)) })
+            for (id in ids) {
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.shape(Ui.CARD, 18.dp(context).toFloat(), Ui.STROKE, 1.dp(context))
+                    setPadding(16.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+                }
+                row.addView(Ui.tv(this, "🧩  ${widgetName(id)}", 15f).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
+                row.addView(Ui.chip(this, "Hapus") { dismiss(); confirmRemove(id) })
+                col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
+            }
+            col.addView(Ui.pill(this, "＋  Tambah widget", true) { dismiss(); pickWidget() }, Ui.lp(-1, -2, t = 8.dp(this)))
+        }
+    }
+
     private fun pickWidget() {
         val id = host.allocateAppWidgetId()
         val i = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -164,25 +194,11 @@ class LauncherActivity : Activity() {
     }
 
     private fun confirmRemove(id: Int) {
-        AlertDialog.Builder(this)
-            .setMessage("Hapus widget ini?")
-            .setPositiveButton("Hapus") { _, _ ->
-                host.deleteAppWidgetId(id)
-                saveIds(widgetIds().filter { it != id })
-                loadWidgets()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    private fun removeWidgetDialog() {
-        val ids = widgetIds()
-        if (ids.isEmpty()) { Toast.makeText(this, "Tidak ada widget", Toast.LENGTH_SHORT).show(); return }
-        val names = ids.map { awm.getAppWidgetInfo(it)?.loadLabel(packageManager)?.toString() ?: "Widget $it" }
-        AlertDialog.Builder(this)
-            .setTitle("Hapus widget")
-            .setItems(names.toTypedArray()) { _, i -> confirmRemove(ids[i]) }
-            .show()
+        Ui.confirm(this, "Hapus widget ${widgetName(id)}?", "Hapus") {
+            host.deleteAppWidgetId(id)
+            saveIds(widgetIds().filter { it != id })
+            loadWidgets()
+        }
     }
 
     @Deprecated("pakai API lama agar sederhana")
@@ -194,8 +210,7 @@ class LauncherActivity : Activity() {
                 if (resultCode != RESULT_OK || id == -1) { if (id != -1) host.deleteAppWidgetId(id); return }
                 val info = awm.getAppWidgetInfo(id)
                 if (info == null) {
-                    // belum ter-bind: minta izin bind
-                    val provider = data?.getParcelableExtra<android.content.ComponentName>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER)
+                    val provider = data?.getParcelableExtra<ComponentName>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER)
                     if (provider != null) {
                         val b = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)

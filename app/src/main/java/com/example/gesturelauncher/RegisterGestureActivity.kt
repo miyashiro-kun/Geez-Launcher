@@ -1,50 +1,69 @@
 package com.example.gesturelauncher
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.Button
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 
 class RegisterGestureActivity : Activity() {
 
+    companion object {
+        const val EXTRA_PKG = "pkg"
+        const val EXTRA_LABEL = "label"
+    }
+
     private lateinit var store: GestureStore
     private lateinit var canvas: GestureCanvasView
-    private lateinit var saveBtn: Button
+    private lateinit var saveBtn: TextView
+    private var presetPkg: String? = null
+    private var presetLabel: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = GestureStore(this)
+        presetPkg = intent.getStringExtra(EXTRA_PKG)
+        presetLabel = intent.getStringExtra(EXTRA_LABEL)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16.dp(context), 16.dp(context), 16.dp(context), 16.dp(context)) }
-        root.addView(TextView(this).apply {
-            text = "Gambar gestur dengan satu goresan (misal huruf L), lalu tekan Simpan dan pilih aplikasinya."
-            textSize = 15f
-        })
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20.dp(context), 16.dp(context), 20.dp(context), 20.dp(context))
+        }
+        col.addView(Ui.tv(this, "Daftarkan gestur", 30f, Ui.TEXT, true))
+        val sub = if (presetLabel != null) "Untuk $presetLabel · gambar satu goresan"
+        else "Gambar satu goresan, lalu pilih aplikasinya"
+        col.addView(Ui.tv(this, sub, 14f, Ui.MUTED).apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) })
 
         canvas = GestureCanvasView(this)
-        root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 12.dp(this@RegisterGestureActivity); bottomMargin = 12.dp(this@RegisterGestureActivity) })
+        col.addView(canvas, Ui.lp(-1, 0, 1f, b = 16.dp(this)))
 
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        val clear = Button(this).apply { text = "Hapus gambar"; setOnClickListener { canvas.clear(); saveBtn.isEnabled = false } }
-        saveBtn = Button(this).apply { text = "Simpan & pilih aplikasi"; isEnabled = false; setOnClickListener { chooseApp() } }
-        row.addView(clear); row.addView(saveBtn)
-        root.addView(row)
-        setContentView(root)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Ui.pill(this, "Ulangi", false) { canvas.clear(); setSaveEnabled(false) },
+            Ui.lp(0, -2, 1f, r = 8.dp(this)))
+        saveBtn = Ui.pill(this, if (presetPkg != null) "Simpan" else "Pilih aplikasi", true) { onSave() }
+        row.addView(saveBtn, Ui.lp(0, -2, 1.4f, l = 8.dp(this)))
+        col.addView(row)
+        setSaveEnabled(false)
 
         canvas.onStroke = { stroke ->
-            saveBtn.isEnabled = GestureRecognizer.pathLength(stroke) > 120f
-            if (!saveBtn.isEnabled) Toast.makeText(this, "Goresan terlalu pendek", Toast.LENGTH_SHORT).show()
+            val ok = GestureRecognizer.pathLength(stroke) > 120f
+            setSaveEnabled(ok)
+            if (!ok) Toast.makeText(this, "Goresan terlalu pendek", Toast.LENGTH_SHORT).show()
         }
+        setContentView(Ui.page(this, col))
     }
 
-    private fun chooseApp() {
+    private fun setSaveEnabled(on: Boolean) {
+        saveBtn.isEnabled = on
+        saveBtn.alpha = if (on) 1f else 0.4f
+    }
+
+    private fun onSave() {
         val stroke = ArrayList(canvas.points())
-        // cegah gestur kembar
         val norm = GestureRecognizer.normalize(stroke)
         for (e in store.all()) {
             if (GestureRecognizer.distanceTolerant(norm, e.points) < 0.12f) {
@@ -52,20 +71,40 @@ class RegisterGestureActivity : Activity() {
                 return
             }
         }
-        val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(intent, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }
-            .sortedBy { it.second.lowercase() }
-        AlertDialog.Builder(this)
-            .setTitle("Pilih aplikasi")
-            .setItems(apps.map { it.second }.toTypedArray()) { _, i ->
-                store.add(stroke, apps[i].first, apps[i].second)
-                Toast.makeText(this, "Tersimpan: ${apps[i].second}", Toast.LENGTH_SHORT).show()
+        val pkg = presetPkg
+        if (pkg != null) {
+            store.add(stroke, pkg, presetLabel ?: pkg)
+            Toast.makeText(this, "Tersimpan: ${presetLabel ?: pkg}", Toast.LENGTH_SHORT).show()
+            finish()
+        } else {
+            pickApp(stroke)
+        }
+    }
+
+    private fun pickApp(stroke: List<android.graphics.PointF>) {
+        Ui.sheet(this) { col, dismiss ->
+            col.addView(Ui.tv(this, "Pilih aplikasi", 20f, Ui.TEXT, true))
+            val search = Ui.searchField(this)
+            col.addView(search, Ui.lp(-1, -2, t = 14.dp(this), b = 12.dp(this)))
+            val adapter = AppAdapter(this, null) { item ->
+                store.add(stroke, item.pkg, item.label)
+                Toast.makeText(this, "Tersimpan: ${item.label}", Toast.LENGTH_SHORT).show()
+                dismiss()
                 finish()
             }
-            .setNegativeButton("Batal", null)
-            .show()
+            val lv = ListView(this).apply {
+                divider = ColorDrawable(Color.TRANSPARENT)
+                dividerHeight = 8.dp(context)
+                isVerticalScrollBarEnabled = false
+                selector = ColorDrawable(Color.TRANSPARENT)
+                this.adapter = adapter
+            }
+            col.addView(lv, Ui.lp(-1, (resources.displayMetrics.heightPixels * 0.5).toInt()))
+            search.doAfterTextChanged { adapter.filter(it?.toString() ?: "") }
+            Thread {
+                val apps = AppRepo.load(this)
+                runOnUiThread { adapter.setItems(apps) }
+            }.start()
+        }
     }
 }

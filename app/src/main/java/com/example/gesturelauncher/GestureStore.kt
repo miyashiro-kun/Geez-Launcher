@@ -70,13 +70,13 @@ class GestureStore(private val ctx: Context) {
         val s = 256
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(0xFFF2F2F2.toInt())
+        c.drawColor(0xFF0F1530.toInt())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 12f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = 0xFF1565C0.toInt()
+            color = 0xFFB8FF5A.toInt()
         }
         val path = Path()
         norm.forEachIndexed { i, p ->
