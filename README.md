@@ -1,4 +1,4 @@
-# Gesture Launcher
+# Geez Launcher
 
 Launcher Android tanpa ikon & tanpa drawer. Aplikasi dibuka dengan menggambar gestur di layar.
 
@@ -9,7 +9,7 @@ Launcher Android tanpa ikon & tanpa drawer. Aplikasi dibuka dengan menggambar ge
 - Ikon status/navigasi otomatis gelap/terang mengikuti wallpaper
 
 ## Build
-Push ke GitHub -> tab Actions -> "Build APK" -> unduh artifact `GestureLauncher-debug`.
+Push ke GitHub -> tab Actions -> "Build APK" -> unduh artifact `GeezLauncher-debug`.
 Lokal: `gradle assembleDebug` (Gradle 8.9, JDK 17).
 
 ## Jejak gestur (Pengaturan -> Jejak gestur)
