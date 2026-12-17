@@ -13,13 +13,18 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Lima jenis jejak gestur. */
+/** Sepuluh jenis jejak gestur. */
 enum class TrailType(val id: String, val title: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
     NEON("neon", "Cahaya Neon", "Garis bercahaya lembut dengan titik terang di ujung jari."),
     EMBER("ember", "Bara Api", "Percikan bara menyala yang naik, berubah warna, lalu padam."),
-    SPARKLE("sparkle", "Kilau Bintang", "Taburan bintang kecil yang berkelip dan berputar pelan.");
+    SPARKLE("sparkle", "Kilau Bintang", "Taburan bintang kecil yang berkelip dan berputar pelan."),
+    AURORA("aurora", "Aurora", "Pita warna pelangi yang mengalir dan memudar di belakang jari."),
+    COMET("comet", "Komet", "Kepala terang dengan ekor biru yang meruncing dan debu bintang."),
+    BUBBLE("bubble", "Gelembung", "Gelembung sabun melayang naik sambil bergoyang, lalu pecah."),
+    LIGHTNING("lightning", "Petir", "Sambaran listrik ungu yang berkedip, kadang bercabang."),
+    SAKURA("sakura", "Sakura", "Kelopak bunga sakura berguguran pelan mengikuti goresan.");
 
     fun create(density: Float): Trail = when (this) {
         SUMI -> SumiTrail(density)
@@ -27,6 +32,11 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
         NEON -> NeonTrail(density)
         EMBER -> EmberTrail(density)
         SPARKLE -> SparkleTrail(density)
+        AURORA -> AuroraTrail(density)
+        COMET -> CometTrail(density)
+        BUBBLE -> BubbleTrail(density)
+        LIGHTNING -> LightningTrail(density)
+        SAKURA -> SakuraTrail(density)
     }
 
     companion object {
@@ -458,6 +468,228 @@ class SparkleTrail(d: Float) : Trail(d) {
             c.rotate(s.rot)
             c.scale(r, r)
             c.drawPath(star, fill)
+            c.restore()
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 6. Aurora ─────────────────────────
+
+class AuroraTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+    private val hsv = floatArrayOf(0f, 0.6f, 1f)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        eachRecent(now, 1000L) { p, q, k ->
+            hsv[0] = (k * 300f + 20f) % 360f
+            val col = Color.HSVToColor(hsv)
+            line.strokeWidth = (8f + 24f * k) * d; line.color = withAlpha(col, 0.16f * k * a)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+            line.strokeWidth = (2f + 6f * k) * d; line.color = withAlpha(col, 0.95f * k * a)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+        }
+        val h = head()
+        if (h != null) {
+            dot.color = withAlpha(Color.WHITE, 0.3f); c.drawCircle(h.x, h.y, 12f * d, dot)
+            dot.color = withAlpha(Color.WHITE, 0.95f); c.drawCircle(h.x, h.y, 4.5f * d, dot)
+        }
+    }
+}
+
+// ───────────────────────── 7. Komet ─────────────────────────
+
+class CometTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+    private class Dust(var x: Float, var y: Float, val vx: Float, val vy: Float, val life: Float, val size: Float) { var age = 0f }
+    private val dust = ArrayList<Dust>()
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (dust.size < 200 && rnd() < 0.7f)
+            dust.add(Dust(x, y, (rnd() - 0.5f) * 40f * d, (rnd() - 0.5f) * 40f * d, 500f + rnd() * 500f, (1f + rnd() * 1.8f) * d))
+    }
+
+    override fun hasLive() = dust.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a > 0f) {
+            eachRecent(now, 700L) { p, q, k ->
+                val col = mix(0xFF4FC3F7.toInt(), Color.WHITE, k)
+                line.strokeWidth = (3f + 16f * k) * d; line.color = withAlpha(col, 0.18f * k * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+                line.strokeWidth = (0.8f + 7f * k) * d; line.color = withAlpha(col, k * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+            }
+            val h = head()
+            if (h != null) {
+                dot.color = withAlpha(0xFF81D4FA.toInt(), 0.3f); c.drawCircle(h.x, h.y, 17f * d, dot)
+                dot.color = Color.WHITE; c.drawCircle(h.x, h.y, 6f * d, dot)
+            }
+        }
+        val sec = dt / 1000f
+        var i = dust.size - 1
+        while (i >= 0) {
+            val s = dust[i]
+            s.age += dt
+            if (s.age >= s.life) { dust.removeAt(i); i--; continue }
+            s.x += s.vx * sec; s.y += s.vy * sec
+            val p = s.age / s.life
+            dot.color = withAlpha(mix(Color.WHITE, 0xFF4FC3F7.toInt(), p), (1f - p) * 0.9f)
+            c.drawCircle(s.x, s.y, s.size * (1f - 0.5f * p), dot)
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 8. Gelembung ─────────────────────────
+
+class BubbleTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Bub(val x: Float, var y: Float, val r: Float, val vy: Float, val phase: Float, val life: Float) { var age = 0f }
+    private val bubbles = ArrayList<Bub>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun spawn(x: Float, y: Float) {
+        if (bubbles.size >= 120) return
+        bubbles.add(Bub(x + (rnd() - 0.5f) * 10f * d, y, (4f + rnd() * 8f) * d, -(25f + rnd() * 50f) * d, rnd() * 6.28f, 1100f + rnd() * 900f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 14f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = bubbles.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val tint = mix(ink, 0xFF4FC3F7.toInt(), 0.6f)
+        val sec = dt / 1000f
+        var i = bubbles.size - 1
+        while (i >= 0) {
+            val b = bubbles[i]
+            b.age += dt
+            if (b.age >= b.life) { bubbles.removeAt(i); i--; continue }
+            b.y += b.vy * sec
+            val p = b.age / b.life
+            val cx = b.x + sin(b.age * 0.004f + b.phase) * 7f * d
+            val pop = ((p - 0.88f) / 0.12f).coerceIn(0f, 1f)   // pecah di akhir
+            val r = b.r * (1f + 0.6f * pop)
+            val al = 1f - pop
+            fill.color = withAlpha(tint, 0.12f * al); c.drawCircle(cx, b.y, r, fill)
+            ring.strokeWidth = (1.6f - pop) * d; ring.color = withAlpha(tint, 0.85f * al)
+            c.drawCircle(cx, b.y, r, ring)
+            if (pop == 0f) { fill.color = withAlpha(Color.WHITE, 0.8f); c.drawCircle(cx - r * 0.35f, b.y - r * 0.35f, r * 0.22f, fill) }
+            i--
+        }
+        val h = head()
+        if (h != null) { fill.color = withAlpha(tint, 0.5f); c.drawCircle(h.x, h.y, 5f * d, fill) }
+    }
+}
+
+// ───────────────────────── 9. Petir ─────────────────────────
+
+class LightningTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private val path = Path()
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun bolt(ax: Float, ay: Float, bx: Float, by: Float, jitter: Float) {
+        val dx = bx - ax
+        val dy = by - ay
+        val len = hypot(dx, dy).coerceAtLeast(1f)
+        val nx = -dy / len
+        val ny = dx / len
+        path.moveTo(ax, ay)
+        for (m in 1..2) {
+            val t = m / 3f
+            val o = (rnd() - 0.5f) * jitter
+            path.lineTo(ax + dx * t + nx * o, ay + dy * t + ny * o)
+        }
+        path.lineTo(bx, by)
+    }
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        path.reset()
+        eachRecent(now, 320L) { p, q, _ -> bolt(p.x, p.y, q.x, q.y, 16f * d) }
+        val h = head()
+        if (h != null && rnd() < 0.35f) {
+            val ang = rnd() * 6.28f
+            val len = (18f + rnd() * 28f) * d
+            bolt(h.x, h.y, h.x + kotlin.math.cos(ang) * len, h.y + sin(ang) * len, 10f * d)
+        }
+        line.strokeWidth = 14f * d; line.color = withAlpha(0xFF7C4DFF.toInt(), 0.18f * a); c.drawPath(path, line)
+        line.strokeWidth = 6f * d; line.color = withAlpha(0xFFB388FF.toInt(), 0.45f * a); c.drawPath(path, line)
+        line.strokeWidth = 2.2f * d; line.color = withAlpha(Color.WHITE, a); c.drawPath(path, line)
+        if (h != null) {
+            dot.color = withAlpha(0xFFB388FF.toInt(), 0.4f); c.drawCircle(h.x, h.y, 13f * d, dot)
+            dot.color = Color.WHITE; c.drawCircle(h.x, h.y, 4f * d, dot)
+        }
+    }
+}
+
+// ───────────────────────── 10. Sakura ─────────────────────────
+
+class SakuraTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+    private class Petal(var x: Float, var y: Float, val size: Float, val vy: Float, val sway: Float, val phase: Float,
+                         var rot: Float, val rotV: Float, val life: Float) { var age = 0f }
+    private val petals = ArrayList<Petal>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val rect = android.graphics.RectF()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private fun spawn(x: Float, y: Float) {
+        if (petals.size >= 140) return
+        petals.add(Petal(x + (rnd() - 0.5f) * 12f * d, y + (rnd() - 0.5f) * 12f * d, (4f + rnd() * 5f) * d,
+            (30f + rnd() * 60f) * d, (15f + rnd() * 30f) * d, rnd() * 6.28f, rnd() * 360f, (rnd() - 0.5f) * 240f, 1200f + rnd() * 1000f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 12f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = petals.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        eachRecent(now, 350L) { p, q, k ->
+            line.strokeWidth = (0.8f + 2f * k) * d
+            line.color = withAlpha(0xFFF48FB1.toInt(), 0.6f * k)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+        }
+        val sec = dt / 1000f
+        var i = petals.size - 1
+        while (i >= 0) {
+            val s = petals[i]
+            s.age += dt
+            if (s.age >= s.life) { petals.removeAt(i); i--; continue }
+            s.y += s.vy * sec
+            s.x += sin(s.age * 0.003f + s.phase) * s.sway * sec
+            s.rot += s.rotV * sec
+            val p = s.age / s.life
+            val al = if (p > 0.7f) (1f - p) / 0.3f else 1f
+            val squash = 0.5f + 0.5f * kotlin.math.abs(sin(s.age * 0.004f + s.phase))
+            c.save()
+            c.translate(s.x, s.y); c.rotate(s.rot)
+            rect.set(-s.size, -s.size * 0.55f * squash, s.size, s.size * 0.55f * squash)
+            fill.color = withAlpha(0xFFF8BBD0.toInt(), al); c.drawOval(rect, fill)
+            fill.color = withAlpha(0xFFF06292.toInt(), al * 0.7f)
+            c.drawCircle(-s.size * 0.6f, 0f, s.size * 0.18f, fill)
             c.restore()
             i--
         }

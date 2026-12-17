@@ -17,6 +17,8 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     private var trail: Trail = NeonTrail(d)
     private var type = TrailType.NEON
 
+    var interactive = true
+
     private val CYCLE = 3600L
     private val DRAW = 1500L
     private var demoStart = SystemClock.uptimeMillis()
@@ -50,7 +52,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     }
 
     private fun curve(q: Float): FloatArray {
-        val pad = 36f * d
+        val pad = (if (interactive) 36f else 22f) * d
         val w = width - pad * 2f
         val h = height.toFloat()
         val x = pad + q * w
@@ -59,6 +61,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) return false
         parent?.requestDisallowInterceptTouchEvent(true)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -116,7 +119,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         stepDemo(now)
-        canvas.drawText("Coba gambar di sini", 16f * d, height - 14f * d, hint)
+        if (interactive) canvas.drawText("Coba gambar di sini", 16f * d, height - 14f * d, hint)
         trail.draw(canvas, now)
         postInvalidateOnAnimation()
     }

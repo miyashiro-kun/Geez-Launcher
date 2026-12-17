@@ -21,6 +21,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var store: GestureStore
     private lateinit var gestureCard: MaterialCardView
+    private lateinit var trailCard: MaterialCardView
 
     private val MaterialCardView.body: LinearLayout get() = getChildAt(0) as LinearLayout
 
@@ -35,7 +36,8 @@ class SettingsActivity : AppCompatActivity() {
         val cards = ArrayList<View>()
         fun addCard(v: View) { col.addView(v, Ui.lp(-1, -2, b = 12.dp(this))); cards.add(v) }
 
-        addCard(trailCard())
+        trailCard = Ui.card(this)
+        addCard(trailCard)
         gestureCard = Ui.card(this)
         addCard(gestureCard)
         addCard(sensitivityCard())
@@ -51,50 +53,18 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshGestures()
+        refreshTrail()
     }
 
-    // ───────── jejak gestur ─────────
+    // ───────── jejak gestur (menu) ─────────
 
-    private fun trailCard(): MaterialCardView {
-        val c = Ui.card(this)
-        val b = c.body
-        b.addView(Ui.title(this, "Jejak gestur"))
-        b.addView(Ui.muted(this, "Efek saat kamu menggambar di layar utama. Coba langsung di kotak ini.")
-            .apply { setPadding(0, 4.dp(context), 0, 14.dp(context)) })
-
-        val pad = TrailPreviewView(this)
-        pad.setTrailType(store.trailType)
-        b.addView(pad, Ui.lp(-1, 190.dp(this), b = 14.dp(this)))
-
-        val desc = Ui.body(this, store.trailType.desc)
-        val group = ChipGroup(this).apply {
-            isSingleSelection = true
-            isSelectionRequired = true
-            isSingleLine = true
-            chipSpacingHorizontal = 8.dp(context)
-        }
-        val ids = HashMap<Int, TrailType>()
-        for (t in TrailType.values()) {
-            val chip = Ui.choiceChip(this, t.title)
-            ids[chip.id] = t
-            group.addView(chip)
-            if (t == store.trailType) chip.isChecked = true
-        }
-        group.setOnCheckedStateChangeListener { _, checked ->
-            val t = checked.firstOrNull()?.let { ids[it] } ?: return@setOnCheckedStateChangeListener
-            store.trailType = t
-            pad.setTrailType(t)
-            desc.animate().alpha(0f).setDuration(90).withEndAction {
-                desc.text = t.desc
-                desc.animate().alpha(1f).setDuration(220).start()
-            }.start()
-        }
-        b.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(group)
+    private fun refreshTrail() {
+        val b = trailCard.body
+        b.removeAllViews()
+        b.addView(linkRow(R.drawable.ic_brush, "Jejak gestur",
+            "${store.trailType.title} · efek saat kamu menggambar di layar utama") {
+            startActivity(Intent(this, TrailSettingsActivity::class.java))
         })
-        b.addView(desc, Ui.lp(-1, -2, t = 12.dp(this)))
-        return c
     }
 
     // ───────── gestur terdaftar ─────────
