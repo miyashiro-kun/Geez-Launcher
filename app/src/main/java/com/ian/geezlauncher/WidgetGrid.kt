@@ -144,6 +144,19 @@ class WidgetHostView(ctx: Context) : AppWidgetHostView(ctx) {
         return true
     }
 
+    override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
+        LogRecorder.d("Widget", "updateAppWidget id=$appWidgetId provider=${appWidgetInfo?.provider?.flattenToShortString()} " +
+            "rv=${if (remoteViews == null) "null" else "pkg=${remoteViews.`package`} layout=${remoteViews.layoutId}"}")
+        try { super.updateAppWidget(remoteViews) } catch (e: Exception) {
+            LogRecorder.d("Widget", "updateAppWidget GAGAL id=$appWidgetId", e); throw e
+        }
+    }
+
+    override fun getErrorView(): View {
+        LogRecorder.d("Widget", "getErrorView (widget gagal dimuat) id=$appWidgetId provider=${appWidgetInfo?.provider?.flattenToShortString()}")
+        return super.getErrorView()
+    }
+
     override fun onDetachedFromWindow() {
         timer.removeCallbacks(startDrag)
         dragging = false
@@ -153,5 +166,7 @@ class WidgetHostView(ctx: Context) : AppWidgetHostView(ctx) {
 
 class GridHost(ctx: Context, hostId: Int) : AppWidgetHost(ctx, hostId) {
     override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView =
-        WidgetHostView(context)
+        WidgetHostView(context).also {
+            LogRecorder.d("Widget", "onCreateView id=$appWidgetId provider=${appWidget?.provider?.flattenToShortString()}")
+        }
 }

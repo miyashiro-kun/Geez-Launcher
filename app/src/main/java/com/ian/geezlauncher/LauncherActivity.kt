@@ -52,6 +52,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = GestureStore(this)
+        LogRecorder.init(this)
         awm = AppWidgetManager.getInstance(this)
         host = GridHost(this, HOST_ID)
         pendingId = savedInstanceState?.getInt("pending", -1) ?: -1
@@ -118,6 +119,9 @@ class LauncherActivity : AppCompatActivity() {
         WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
         loadWidgets()
         layer.strokeGapMs = store.strokeGapMs.toLong()
+        layer.dimEnabled = ScrimPrefs.dim(this)
+        layer.dimStrength = ScrimPrefs.dimStrength(this) / 100f
+        layer.dimMs = ScrimPrefs.dimMs(this).toLong()
         if (layer.tag != store.trailType) {
             layer.tag = store.trailType
             layer.trail = store.trailType.create(resources.displayMetrics.density)
@@ -204,7 +208,10 @@ class LauncherActivity : AppCompatActivity() {
         val alpha = GridPrefs.bg(this) / 100f
         for (id in ids.sortedBy { if (GridPrefs.cell(this, it) == null) 1 else 0 }) {
             val info = awm.getAppWidgetInfo(id)
-            if (info == null) { host.deleteAppWidgetId(id); GridPrefs.remove(this, id); continue }
+            if (info == null) {
+                LogRecorder.d("Place", "id=$id: getAppWidgetInfo null -> widget dihapus dari daftar")
+                host.deleteAppWidgetId(id); GridPrefs.remove(this, id); continue
+            }
             valid.add(id)
             val saved = GridPrefs.cell(this, id)
             val w = (saved?.w ?: spanW(info)).coerceIn(1, grid.cols)
@@ -213,13 +220,18 @@ class LauncherActivity : AppCompatActivity() {
             val wanted = saved?.let { Cell(it.c.coerceIn(0, grid.cols - w), it.r.coerceIn(0, grid.rows - h), w, h) }
             val cell = wanted?.takeIf { x -> used.none { it.overlaps(x) } }
                 ?: grid.freeSlot(w, h, used) ?: grid.freeSlot(1, 1, used)
+            LogRecorder.d("Place", "id=$id ${info.provider.flattenToShortString()} tersimpan=$saved span=${w}x$h -> sel=$cell grid=${grid.cols}x${grid.rows}")
             if (cell == null) {
                 Toast.makeText(this, "Grid penuh, sebagian widget disembunyikan", Toast.LENGTH_SHORT).show()
                 continue
             }
             if (saved == null) GridPrefs.save(this, id, cell)
-            val hv = host.createView(this, id, info) as WidgetHostView
-            hv.setAppWidget(id, info)
+            val hv = try { host.createView(this, id, info) as WidgetHostView } catch (e: Exception) {
+                LogRecorder.d("Place", "createView GAGAL id=$id", e)
+                Toast.makeText(this, "Gagal memuat widget (${e.javaClass.simpleName})", Toast.LENGTH_SHORT).show()
+                continue
+            }
+            hv.updateAppWidgetOptions(hostOptions())
             if (alpha > 0f) hv.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 20.dp(this@LauncherActivity).toFloat()
                 setColor(withAlpha(Color.BLACK, alpha))
@@ -228,8 +240,15 @@ class LauncherActivity : AppCompatActivity() {
             bindDrag(hv, id)
             grid.addView(hv)
             notifySize(hv)
+            if (LogRecorder.enabled()) hv.postDelayed({
+                LogRecorder.d("Widget", "isi view id=$id (setelah 2 dtk), anak=${hv.childCount}\n" + LogRecorder.describe(hv))
+            }, 2000)
         }
         if (valid.size != ids.size) saveIds(ids.filter { it in valid })
+    }
+
+    private fun hostOptions() = Bundle().apply {
+        putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
     }
 
     private fun notifySize(hv: WidgetHostView) = hv.post {
@@ -401,13 +420,22 @@ class LauncherActivity : AppCompatActivity() {
             }
             val id = host.allocateAppWidgetId()
             pendingId = id
+            LogRecorder.d("Pick", "dipilih ${info.provider.flattenToShortString()} label=${info.loadLabel(packageManager)} id=$id " +
+                "min=${info.minWidth}x${info.minHeight} minResize=${info.minResizeWidth}x${info.minResizeHeight} " +
+                "resizeMode=${info.resizeMode} category=${info.widgetCategory} features=${if (Build.VERSION.SDK_INT >= 28) info.widgetFeatures else -1} " +
+                "configure=${info.configure?.flattenToShortString()} initialLayout=${info.initialLayout} " +
+                "span=${spanW(info)}x${spanH(info)} grid=${grid.cols}x${grid.rows} cell=${grid.cellW}x${grid.cellH}")
             try {
-                if (awm.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) configureOrAdd(id)
+                val bound = awm.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, hostOptions())
+                LogRecorder.d("Pick", "bindAppWidgetIdIfAllowed=$bound")
+                if (bound) configureOrAdd(id)
                 else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, hostOptions())
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile), REQ_BIND)
             } catch (e: Exception) {
+                LogRecorder.d("Pick", "GAGAL memasang id=$id", e)
                 host.deleteAppWidgetId(id); pendingId = -1
                 Toast.makeText(this, "Widget ini tidak bisa dipasang (${e.javaClass.simpleName})", Toast.LENGTH_LONG).show()
             }
@@ -420,6 +448,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun addWidgetId(id: Int) {
+        LogRecorder.d("Add", "addWidgetId id=$id")
         pendingId = -1
         val ids = widgetIds()
         if (id !in ids) ids.add(id)
@@ -436,6 +465,7 @@ class LauncherActivity : AppCompatActivity() {
     @Deprecated("pakai API lama agar sederhana")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        LogRecorder.d("Result", "requestCode=$requestCode resultCode=$resultCode extras=${data?.extras?.keySet()} pendingId=$pendingId")
         val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId) ?: pendingId
         if (id == -1) return
         when (requestCode) {
@@ -452,6 +482,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun configureOrAdd(id: Int) {
         val info = awm.getAppWidgetInfo(id)
+        LogRecorder.d("Config", "configureOrAdd id=$id info=${info?.provider?.flattenToShortString()} configure=${info?.configure?.flattenToShortString()}")
         if (info == null) {
             cancelPending(id)
             Toast.makeText(this, "Widget tidak tersedia", Toast.LENGTH_SHORT).show()
@@ -461,6 +492,7 @@ class LauncherActivity : AppCompatActivity() {
             try {
                 host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
             } catch (e: Exception) {
+                LogRecorder.d("Config", "layar konfigurasi gagal dibuka id=$id", e)
                 // layar konfigurasi tidak bisa dibuka: pasang dengan pengaturan bawaan
                 addWidgetId(id)
             }

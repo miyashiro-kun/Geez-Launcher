@@ -23,6 +23,36 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
     var onGesture: ((List<List<PointF>>) -> Unit)? = null
     var onLongPress: (() -> Unit)? = null
     var onTap: (() -> Unit)? = null
+
+    /** Redupkan layar (fade) selama gestur digambar. */
+    var dimEnabled = false
+    var dimStrength = 0.4f
+    var dimMs = 200L
+    private var dim = 0f
+    private var dimmed = false
+    private var dimAnim: android.animation.ValueAnimator? = null
+
+    private fun animateDim(to: Float, ms: Long) {
+        dimAnim?.cancel()
+        dimAnim = android.animation.ValueAnimator.ofFloat(dim, to).apply {
+            duration = ms
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { dim = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    private fun dimIn() {
+        if (!dimEnabled || dimmed) return
+        dimmed = true
+        animateDim(1f, dimMs)
+    }
+
+    private fun dimOut() {
+        if (!dimmed) return
+        dimmed = false
+        animateDim(0f, (dimMs * 1.5f).toLong())
+    }
     var strokeGapMs: Long = 600L
 
     var inkColor: Int = Color.WHITE
@@ -54,6 +84,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
 
     /** Jeda habis: semua goresan terkumpul dianggap satu gestur. */
     private fun commit() {
+        dimOut()
         if (strokes.isEmpty()) return
         val all = ArrayList(strokes)
         strokes.clear()
@@ -79,7 +110,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (longFired) return true
-                if (hypot(e.x - startX, e.y - startY) > slop) handler.removeCallbacks(longRunnable)
+                if (hypot(e.x - startX, e.y - startY) > slop) { handler.removeCallbacks(longRunnable); dimIn() }
                 for (i in 0 until e.historySize)
                     addPoint(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i))
                 addPoint(e.x, e.y, e.eventTime)
@@ -97,7 +128,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
                     else if (strokes.isEmpty()) onTap?.invoke()
                     if (strokes.size >= GestureRecognizer.MAX_STROKES) commit()
                     else if (strokes.isNotEmpty()) handler.postDelayed(commitRunnable, strokeGapMs)
-                    else { trail.clear(); pts.clear() }
+                    else { trail.clear(); pts.clear(); dimOut() }
                     invalidate()
                 }
                 return true
@@ -105,6 +136,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longRunnable)
                 handler.removeCallbacks(commitRunnable)
+                dimOut()
                 clearInk()
                 return true
             }
@@ -121,10 +153,12 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
         super.onDetachedFromWindow()
         handler.removeCallbacks(longRunnable)
         handler.removeCallbacks(commitRunnable)
+        dimAnim?.cancel(); dim = 0f; dimmed = false
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        if (dim > 0f) canvas.drawColor(Color.argb((255 * dimStrength * dim).toInt(), 0, 0, 0))
         val now = SystemClock.uptimeMillis()
         trail.draw(canvas, now)
         if (trail.isActive(now)) postInvalidateOnAnimation()

@@ -1,6 +1,7 @@
 package com.ian.geezlauncher
 
 import android.content.Intent
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.provider.Settings
@@ -27,6 +28,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LogRecorder.init(this)
         store = GestureStore(this)
 
         val col = LinearLayout(this).apply {
@@ -44,6 +46,8 @@ class SettingsActivity : AppCompatActivity() {
         addCard(gapCard())
         addCard(gridCard())
         addCard(scrimCard())
+        addCard(dimCard())
+        addCard(logCard())
         addCard(systemCard())
 
         setContentView(Ui.screen(this, "Pengaturan", "Jejak, gestur, dan perilaku launcher",
@@ -228,6 +232,73 @@ class SettingsActivity : AppCompatActivity() {
         b.addView(slider(10f, 100f, 5f, ScrimPrefs.strength(this).toFloat()) { v ->
             ScrimPrefs.setStrength(this, v.toInt()); strBadge.text = "${v.toInt()}%"
         })
+        return c
+    }
+
+    private fun labeledSlider(b: LinearLayout, label: String, badgeText: String, topMargin: Int,
+                              from: Float, to: Float, step: Float, value: Float,
+                              fmt: (Int) -> String, onChange: (Int) -> Unit) {
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.muted(this, label), Ui.lp(0, -2, 1f))
+        val badge = Ui.badge(this, badgeText)
+        head.addView(badge)
+        b.addView(head, Ui.lp(-1, -2, t = topMargin))
+        b.addView(slider(from, to, step, value) { v -> onChange(v.toInt()); badge.text = fmt(v.toInt()) })
+    }
+
+    private fun dimCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, "Redupkan layar saat gestur"))
+        b.addView(Ui.muted(this, "Layar memudar gelap perlahan begitu kamu mulai menggambar, lalu terang lagi setelah gestur selesai.")
+            .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
+        b.addView(switchRow("Aktifkan", ScrimPrefs.dim(this)) { ScrimPrefs.setDim(this, it) })
+        labeledSlider(b, "Kekuatan", "${ScrimPrefs.dimStrength(this)}%", 10.dp(this), 10f, 90f, 5f,
+            ScrimPrefs.dimStrength(this).toFloat(), { "$it%" }) { ScrimPrefs.setDimStrength(this, it) }
+        labeledSlider(b, "Durasi fade", "${ScrimPrefs.dimMs(this)} ms", 4.dp(this), 100f, 600f, 50f,
+            ScrimPrefs.dimMs(this).toFloat(), { "$it ms" }) { ScrimPrefs.setDimMs(this, it) }
+        return c
+    }
+
+    // ───────── rekam log ─────────
+
+    private fun logCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, "Rekam log"))
+        b.addView(Ui.muted(this, "Untuk menelusuri masalah (mis. widget tidak muncul). Nyalakan, ulangi langkah yang bermasalah, lalu bagikan log-nya.")
+            .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
+        val status = Ui.muted(this, "")
+        fun refresh() { status.text = "Log tersimpan: ${LogRecorder.size(this) / 1024} KB" }
+        b.addView(switchRow("Rekam log", LogRecorder.enabled()) { LogRecorder.setEnabled(this, it); refresh() })
+        b.addView(status, Ui.lp(-1, -2, t = 4.dp(this)))
+        refresh()
+        val row = LinearLayout(this)
+        row.addView(Ui.button(this, "Bagikan", Ui.Btn.FILLED) {
+            Toast.makeText(this, "Menyiapkan log…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val text = LogRecorder.export(this)
+                runOnUiThread {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Geez Launcher log")
+                        .putExtra(Intent.EXTRA_TEXT, text.takeLast(200_000)), "Bagikan log"))
+                }
+            }.start()
+        }, Ui.lp(0, -2, 1f, r = 6.dp(this)))
+        row.addView(Ui.button(this, "Salin", Ui.Btn.TONAL) {
+            Thread {
+                val text = LogRecorder.export(this)
+                runOnUiThread {
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Geez log", text.takeLast(200_000)))
+                    Toast.makeText(this, "Log disalin", Toast.LENGTH_SHORT).show()
+                }
+            }.start()
+        }, Ui.lp(0, -2, 1f, l = 3.dp(this), r = 3.dp(this)))
+        row.addView(Ui.button(this, "Hapus", Ui.Btn.TONAL) {
+            LogRecorder.clear(this); refresh()
+        }, Ui.lp(0, -2, 1f, l = 6.dp(this)))
+        b.addView(row, Ui.lp(-1, -2, t = 12.dp(this)))
         return c
     }
 

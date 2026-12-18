@@ -16,6 +16,13 @@ object ScrimPrefs {
     fun size(ctx: Context) = p(ctx).getInt("size", 90).coerceIn(20, 200)
     /** Kekuatan 10..100 (%). */
     fun strength(ctx: Context) = p(ctx).getInt("strength", 50).coerceIn(10, 100)
+    /** Redupkan layar saat menggambar gestur. */
+    fun dim(ctx: Context) = p(ctx).getBoolean("dim", false)
+    fun dimStrength(ctx: Context) = p(ctx).getInt("dimStrength", 40).coerceIn(10, 90)
+    fun dimMs(ctx: Context) = p(ctx).getInt("dimMs", 200).coerceIn(100, 600)
+    fun setDim(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("dim", v).apply()
+    fun setDimStrength(ctx: Context, v: Int) = p(ctx).edit().putInt("dimStrength", v).apply()
+    fun setDimMs(ctx: Context, v: Int) = p(ctx).edit().putInt("dimMs", v).apply()
     fun setTop(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("top", v).apply()
     fun setBottom(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("bottom", v).apply()
     fun setSize(ctx: Context, v: Int) = p(ctx).edit().putInt("size", v).apply()
