@@ -2244,7 +2244,7 @@ private object AsteroidShapes {
  */
 class AsteroidTrail(d: Float) : Trail(d) {
     // Segmen garis dan efek setelah sentuhan meredup cepat, bukan hilang serentak.
-    override val fadeMs = 900L
+    override val fadeMs = 1200L
 
     private class Rock(var x: Float, var y: Float, var vx: Float, var vy: Float, val size: Float,
                        var rot: Float, val rotV: Float, val shape: Int, val life: Float) { var age = 0f }
@@ -2355,7 +2355,10 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val rim = if (onDark) 0xFFB39DDB.toInt() else 0xFF7E6BB5.toInt()
         val blue = 0xFF258BFF.toInt()
         val ice = 0xFFB9E9FF.toInt()
-        val globalAlpha = fade(now)
+        val releaseProgress = if (releasedAt < 0L) 0f
+            else ((now - releasedAt).toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
+        val releaseEase = releaseProgress * releaseProgress * (3f - 2f * releaseProgress)
+        val globalAlpha = if (releasedAt < 0L) 1f else 1f - releaseEase
 
         // Garis berbentuk pita meruncing: ungu dan tipis di ujung ekor,
         // lalu makin tebal dan berubah menjadi kuning mendekati ujung jari.
@@ -2363,6 +2366,11 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val lineLifeMs = 900f
         val tailPurple = 0xFF9B55FF.toInt()
         val fingerYellow = 0xFFFFF000.toInt()
+        // Saat jari dilepas, bekukan umur relatif tiap ruas pada waktu release.
+        // Setelah itu hanya globalAlpha yang memudarkan seluruh sisa garis.
+        // Ini mencegah ruas terakhir terkena dua fade sekaligus (umur ruas + release fade),
+        // yang sebelumnya membuat ujung trail tampak berkedip tepat sebelum hilang.
+        val lineAgeNow = if (releasedAt >= 0L) releasedAt else now
         if (globalAlpha > 0f) {
             for (stroke in strokes) {
                 val pts = stroke.pts
@@ -2374,12 +2382,12 @@ class AsteroidTrail(d: Float) : Trail(d) {
                 for (k in 1..pts.lastIndex) {
                     val p = pts[k - 1]
                     val q = pts[k]
-                    val age = (now - q.t).coerceAtLeast(0L).toFloat()
+                    val age = (lineAgeNow - q.t).coerceAtLeast(0L).toFloat()
                     val life = (1f - age / lineLifeMs).coerceIn(0f, 1f)
                     // Smoothstep di ujung umur mencegah ruas tampak berkedip saat menghilang.
                     val smoothLife = life * life * (3f - 2f * life)
                     val segmentAlpha = smoothLife * globalAlpha
-                    if (segmentAlpha <= 0.002f) continue
+                    if (segmentAlpha <= 0f) continue
 
                     // 0 = ekor/ungu/runcing, 1 = dekat jari/kuning/tebal.
                     // Nilai along tidak dihitung ulang dari ruas yang masih terlihat.
