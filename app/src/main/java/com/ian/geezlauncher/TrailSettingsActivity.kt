@@ -2,29 +2,31 @@ package com.ian.geezlauncher
 
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.card.MaterialCardView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.carousel.CarouselLayoutManager
+import com.google.android.material.carousel.CarouselSnapHelper
+import com.google.android.material.carousel.MaskableFrameLayout
+import com.google.android.material.shape.ShapeAppearanceModel
 
 /** Pilih gaya jejak: grid 2 kolom, tiap gaya punya pratinjau animasinya sendiri. */
 class TrailSettingsActivity : AppCompatActivity() {
 
     private lateinit var store: GestureStore
-    private class Entry(val view: View, val check: ImageView?, val pill: LinearLayout?, val label: TextView?)
+    private class Entry(val view: View, val check: ImageView?)
     private val cards = HashMap<TrailType, Entry>()
+    private var carousel: RecyclerView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,38 +39,23 @@ class TrailSettingsActivity : AppCompatActivity() {
         val rows = ArrayList<LinearLayout>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
-        // Carousel Material 3: kartu aktif lebih lebar, kartu berikutnya mengintip di sisi kanan.
+        // Banner di paling atas (Astral Express + Sunbringer Flags): carousel Material Design 3 (multi-browse).
+        // Satu banner besar, banner lain mengintip di tepi dan mengecil mengikuti geseran, lalu menempel (snap).
         val banners = listOf(TrailType.ASTEROID, TrailType.FLAG)
+        val bannerRow = LinearLayout(this)
         val screenW = resources.displayMetrics.widthPixels
-        val carousel = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@TrailSettingsActivity, RecyclerView.HORIZONTAL, false)
-            isHorizontalScrollBarEnabled = false
+        val bannerW = ((screenW - 24.dp(this)) * (if (perRow > 2) 0.45f else 0.8f)).toInt()
+        val rv = RecyclerView(this).apply {
+            layoutManager = CarouselLayoutManager()   // default: MultiBrowseCarouselStrategy
+            CarouselSnapHelper().attachToRecyclerView(this)
             overScrollMode = View.OVER_SCROLL_NEVER
-            clipToPadding = false
-            setPadding(8.dp(this@TrailSettingsActivity), 0, 28.dp(this@TrailSettingsActivity), 0)
-            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-                override fun getItemCount() = banners.size
-
-                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-                    val position = viewType
-                    val item = astralBanner(banners[position], 200)
-                    item.layoutParams = RecyclerView.LayoutParams(
-                        (screenW * if (position == 0) 0.66f else 0.56f).toInt(),
-                        200.dp(this@TrailSettingsActivity)
-                    ).apply {
-                        marginStart = 4.dp(this@TrailSettingsActivity)
-                        marginEnd = 8.dp(this@TrailSettingsActivity)
-                    }
-                    return object : RecyclerView.ViewHolder(item) {}
-                }
-
-                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
-                override fun getItemViewType(position: Int) = position
-            }
+            isHorizontalScrollBarEnabled = false
+            adapter = BannerAdapter(banners, bannerW)
         }
-        PagerSnapHelper().attachToRecyclerView(carousel)
-        col.addView(carousel, Ui.lp(-1, 208.dp(this), b = 8.dp(this)))
-        rows.add(LinearLayout(this))
+        carousel = rv
+        bannerRow.addView(rv, Ui.lp(-1, 200.dp(this)))
+        col.addView(bannerRow, Ui.lp(-1, -2, b = 8.dp(this)))
+        rows.add(bannerRow)
 
         for (pair in TrailType.values().filter { it !in banners }.chunked(perRow)) {
             val row = LinearLayout(this)
@@ -85,8 +72,6 @@ class TrailSettingsActivity : AppCompatActivity() {
 
     private fun trailCard(t: TrailType, previewHeightDp: Int = 120): View {
         val ctx = this
-        if (t == TrailType.ASTEROID || t == TrailType.FLAG) return astralBanner(t, previewHeightDp)
-
         val card = Ui.card(ctx)
         val body = card.getChildAt(0) as LinearLayout
         body.setPadding(8.dp(ctx), 8.dp(ctx), 8.dp(ctx), 12.dp(ctx))
@@ -105,42 +90,66 @@ class TrailSettingsActivity : AppCompatActivity() {
         card.isClickable = true
         card.setOnClickListener { store.trailType = t; refreshSelection() }
         card.pressable()
-        cards[t] = Entry(card, check, null, null)
+        cards[t] = Entry(card, check)
         return card
     }
 
-    /** Banner (Astral Express, Sunbringer Flags): tanpa card/border, gambar penuh; pill nama di bawah gambar, menyala saat aktif. */
-    private fun astralBanner(t: TrailType, heightDp: Int): View {
-        val ctx = this
-        val radius = 28.dp(ctx).toFloat()   // sama dengan sudut card lain
-        val frame = FrameLayout(ctx).apply {
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, outline: Outline) { outline.setRoundRect(0, 0, v.width, v.height, radius) }
+    /** Adapter carousel banner (Astral Express, Sunbringer Flags): gambar penuh, pill nama di bawah, menyala saat aktif. */
+    private inner class BannerAdapter(private val items: List<TrailType>, private val itemW: Int) :
+        RecyclerView.Adapter<BannerAdapter.VH>() {
+
+        inner class VH(val frame: MaskableFrameLayout, val preview: TrailPreviewView,
+                       val pill: LinearLayout, val label: TextView) : RecyclerView.ViewHolder(frame) {
+            var type: TrailType? = null
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val ctx = this@TrailSettingsActivity
+            val frame = MaskableFrameLayout(ctx).apply {
+                // sudut sama dengan card lain; MaskableFrameLayout memotong isi sesuai ukuran item carousel
+                shapeAppearanceModel = ShapeAppearanceModel().withCornerSize(28.dp(ctx).toFloat())
+                layoutParams = RecyclerView.LayoutParams(itemW, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                    leftMargin = 4.dp(ctx); rightMargin = 4.dp(ctx)
+                }
             }
-            clipToOutline = true
+            val preview = TrailPreviewView(ctx).apply { interactive = false }
+            frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
+
+            val label = Ui.title(ctx, "").apply { maxLines = 1; gravity = Gravity.CENTER }
+            val pill = LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                setPadding(20.dp(ctx), 7.dp(ctx), 20.dp(ctx), 7.dp(ctx))
+                addView(label, LinearLayout.LayoutParams(-2, -2))
+            }
+            frame.addView(pill, FrameLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = 14.dp(ctx)
+            })
+
+            // Saat item mengecil di tepi carousel, pill ikut ke tengah bagian yang terlihat dan memudar.
+            frame.setOnMaskChangedListener { mask ->
+                val w = frame.width.toFloat()
+                if (w > 0f) {
+                    pill.translationX = mask.centerX() - w / 2f
+                    pill.alpha = ((mask.width() / w - 0.6f) / 0.3f).coerceIn(0f, 1f)
+                }
+            }
+            frame.isClickable = true
+            frame.pressable()
+            return VH(frame, preview, pill, label)
         }
-        val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t) }
-        frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
 
-        val label = Ui.title(ctx, t.title).apply { maxLines = 1; gravity = Gravity.CENTER }
-        val pill = LinearLayout(ctx).apply {
-            gravity = Gravity.CENTER
-            setPadding(20.dp(ctx), 7.dp(ctx), 20.dp(ctx), 7.dp(ctx))
-            addView(label, LinearLayout.LayoutParams(-2, -2))
+        override fun onBindViewHolder(h: VH, position: Int) {
+            val t = items[position]
+            h.type = t
+            h.preview.setTrailType(t)
+            h.label.text = t.title
+            h.frame.contentDescription = t.title
+            h.frame.setOnClickListener { store.trailType = t; refreshSelection() }
+            styleAstralPill(h.pill, h.label, t == store.trailType)
         }
-        frame.addView(pill, FrameLayout.LayoutParams(-2, -2).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            bottomMargin = 14.dp(ctx)
-        })
-
-        frame.isClickable = true
-        frame.setOnClickListener { store.trailType = t; refreshSelection() }
-        frame.pressable()
-
-        val wrap = FrameLayout(ctx)
-        wrap.addView(frame, FrameLayout.LayoutParams(-1, heightDp.dp(ctx)))
-        cards[t] = Entry(wrap, null, pill, label)
-        return wrap
     }
 
     private fun styleAstralPill(pill: LinearLayout, label: TextView, on: Boolean) {
@@ -162,14 +171,16 @@ class TrailSettingsActivity : AppCompatActivity() {
         val cur = store.trailType
         for ((t, e) in cards) {
             val on = t == cur
-            if (e.pill != null && e.label != null) {
-                styleAstralPill(e.pill, e.label, on)
-            } else {
-                val card = e.view as MaterialCardView
-                card.strokeWidth = if (on) 2.dp(this) else 0
-                card.strokeColor = Ui.primary(this)
-                e.check?.visibility = if (on) View.VISIBLE else View.INVISIBLE
-            }
+            val card = e.view as MaterialCardView
+            card.strokeWidth = if (on) 2.dp(this) else 0
+            card.strokeColor = Ui.primary(this)
+            e.check?.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        }
+        // banner carousel: perbarui pill item yang sedang terlihat (yang lain di-style saat di-bind)
+        val rv = carousel ?: return
+        for (i in 0 until rv.childCount) {
+            val h = rv.getChildViewHolder(rv.getChildAt(i)) as? BannerAdapter.VH ?: continue
+            styleAstralPill(h.pill, h.label, h.type == cur)
         }
     }
 }
