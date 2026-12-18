@@ -53,13 +53,14 @@ class TrailSettingsActivity : AppCompatActivity() {
     }
 
     private fun trailCard(t: TrailType, previewHeightDp: Int = 120): MaterialCardView {
+        val ctx = this
         val isAstral = t == TrailType.ASTEROID
-        val card = Ui.card(this)
+        val card = Ui.card(ctx)
         val body = card.getChildAt(0) as LinearLayout
-        body.setPadding(8.dp(this), 8.dp(this), 8.dp(this), 12.dp(this))
+        body.setPadding(8.dp(ctx), 8.dp(ctx), 8.dp(ctx), 12.dp(ctx))
 
         if (isAstral) {
-            card.strokeWidth = 2.dp(this)
+            card.strokeWidth = 2.dp(ctx)
             card.strokeColor = Color.parseColor("#F5C85C")
             card.setCardBackgroundColor(Color.TRANSPARENT)
             body.background = GradientDrawable(
@@ -70,12 +71,12 @@ class TrailSettingsActivity : AppCompatActivity() {
                     Color.parseColor("#09090B")
                 )
             ).apply {
-                cornerRadius = 16.dp(this@TrailSettingsActivity).toFloat()
+                cornerRadius = 16.dp(ctx).toFloat()
             }
         }
 
-        val preview = TrailPreviewView(this).apply { interactive = false; setTrailType(t) }
-        val check = ImageView(this).apply {
+        val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t) }
+        val check = ImageView(ctx).apply {
             setImageResource(R.drawable.ic_check)
             imageTintList = ColorStateList.valueOf(
                 if (isAstral) Color.parseColor("#FFE082") else Ui.primary(context)
@@ -83,30 +84,30 @@ class TrailSettingsActivity : AppCompatActivity() {
         }
 
         if (isAstral) {
-            val previewWrap = FrameLayout(this).apply {
+            val previewWrap = FrameLayout(ctx).apply {
                 addView(preview, FrameLayout.LayoutParams(-1, -1))
                 addView(
                     check,
-                    FrameLayout.LayoutParams(24.dp(this@TrailSettingsActivity), 24.dp(this@TrailSettingsActivity)).apply {
+                    FrameLayout.LayoutParams(24.dp(ctx), 24.dp(ctx)).apply {
                         gravity = Gravity.TOP or Gravity.END
-                        val m = 6.dp(this@TrailSettingsActivity)
+                        val m = 6.dp(ctx)
                         setMargins(m, m, m, m)
                     }
                 )
             }
-            body.addView(previewWrap, Ui.lp(-1, previewHeightDp.dp(this)))
+            body.addView(previewWrap, Ui.lp(-1, previewHeightDp.dp(ctx)))
 
-            val pill = LinearLayout(this).apply {
+            val pill = LinearLayout(ctx).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 999f
                     setColor(Color.parseColor("#231A0A"))
-                    setStroke(1.dp(this@TrailSettingsActivity), Color.parseColor("#E5B54B"))
+                    setStroke(1.dp(ctx), Color.parseColor("#E5B54B"))
                 }
-                setPadding(18.dp(this), 6.dp(this), 18.dp(this), 6.dp(this))
+                setPadding(18.dp(ctx), 6.dp(ctx), 18.dp(ctx), 6.dp(ctx))
                 addView(
-                    Ui.title(this, t.title).apply {
+                    Ui.title(ctx, t.title).apply {
                         maxLines = 1
                         gravity = Gravity.CENTER
                         setTextColor(Color.parseColor("#FFE59E"))
@@ -114,15 +115,15 @@ class TrailSettingsActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams(-2, -2)
                 )
             }
-            body.addView(pill, Ui.lp(-2, -2, l = 8.dp(this), t = 10.dp(this), r = 8.dp(this)).apply {
+            body.addView(pill, Ui.lp(-2, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 8.dp(ctx)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         } else {
-            body.addView(preview, Ui.lp(-1, previewHeightDp.dp(this)))
-            val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            head.addView(Ui.title(this, t.title).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
-            head.addView(check, LinearLayout.LayoutParams(22.dp(this), 22.dp(this)))
-            body.addView(head, Ui.lp(-1, -2, l = 8.dp(this), t = 10.dp(this), r = 4.dp(this)))
+            body.addView(preview, Ui.lp(-1, previewHeightDp.dp(ctx)))
+            val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+            head.addView(Ui.title(ctx, t.title).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
+            head.addView(check, LinearLayout.LayoutParams(22.dp(ctx), 22.dp(ctx)))
+            body.addView(head, Ui.lp(-1, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 4.dp(ctx)))
         }
 
         card.isClickable = true
