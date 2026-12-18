@@ -2,14 +2,17 @@ package com.ian.geezlauncher
 
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.card.MaterialCardView
 
@@ -17,7 +20,8 @@ import com.google.android.material.card.MaterialCardView
 class TrailSettingsActivity : AppCompatActivity() {
 
     private lateinit var store: GestureStore
-    private val cards = HashMap<TrailType, Pair<MaterialCardView, ImageView>>()
+    private class Entry(val view: View, val check: ImageView?, val pill: LinearLayout?, val label: TextView?)
+    private val cards = HashMap<TrailType, Entry>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +38,7 @@ class TrailSettingsActivity : AppCompatActivity() {
         val solo = TrailType.ASTEROID
         val soloRow = LinearLayout(this)
         if (perRow > 2) soloRow.addView(View(this), Ui.lp(0, 1, (perRow - 2) / 2f, l = 4.dp(this), r = 4.dp(this)))
-        soloRow.addView(trailCard(solo, 160), Ui.lp(0, -1, if (perRow > 2) 2f else 1f, l = 4.dp(this), r = 4.dp(this)))
+        soloRow.addView(trailCard(solo, 200), Ui.lp(0, -1, if (perRow > 2) 2f else 1f, l = 4.dp(this), r = 4.dp(this)))
         if (perRow > 2) soloRow.addView(View(this), Ui.lp(0, 1, (perRow - 2) / 2f, l = 4.dp(this), r = 4.dp(this)))
         col.addView(soloRow, Ui.lp(-1, -2, b = 8.dp(this)))
         rows.add(soloRow)
@@ -52,99 +56,93 @@ class TrailSettingsActivity : AppCompatActivity() {
         refreshSelection()
     }
 
-    private fun trailCard(t: TrailType, previewHeightDp: Int = 120): MaterialCardView {
+    private fun trailCard(t: TrailType, previewHeightDp: Int = 120): View {
         val ctx = this
-        val isAstral = t == TrailType.ASTEROID
+        if (t == TrailType.ASTEROID) return astralBanner(t, previewHeightDp)
+
         val card = Ui.card(ctx)
         val body = card.getChildAt(0) as LinearLayout
         body.setPadding(8.dp(ctx), 8.dp(ctx), 8.dp(ctx), 12.dp(ctx))
 
-        if (isAstral) {
-            card.strokeWidth = 2.dp(ctx)
-            card.strokeColor = Color.parseColor("#F5C85C")
-            card.setCardBackgroundColor(Color.TRANSPARENT)
-            body.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#4A340C"),
-                    Color.parseColor("#181410"),
-                    Color.parseColor("#09090B")
-                )
-            ).apply {
-                cornerRadius = 16.dp(ctx).toFloat()
-            }
-        }
-
         val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t) }
         val check = ImageView(ctx).apply {
             setImageResource(R.drawable.ic_check)
-            imageTintList = ColorStateList.valueOf(
-                if (isAstral) Color.parseColor("#FFE082") else Ui.primary(context)
-            )
+            imageTintList = ColorStateList.valueOf(Ui.primary(context))
         }
-
-        if (isAstral) {
-            val previewWrap = FrameLayout(ctx).apply {
-                addView(preview, FrameLayout.LayoutParams(-1, -1))
-                addView(
-                    check,
-                    FrameLayout.LayoutParams(24.dp(ctx), 24.dp(ctx)).apply {
-                        gravity = Gravity.TOP or Gravity.END
-                        val m = 6.dp(ctx)
-                        setMargins(m, m, m, m)
-                    }
-                )
-            }
-            body.addView(previewWrap, Ui.lp(-1, previewHeightDp.dp(ctx)))
-
-            val pill = LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 999f
-                    setColor(Color.parseColor("#231A0A"))
-                    setStroke(1.dp(ctx), Color.parseColor("#E5B54B"))
-                }
-                setPadding(18.dp(ctx), 6.dp(ctx), 18.dp(ctx), 6.dp(ctx))
-                addView(
-                    Ui.title(ctx, t.title).apply {
-                        maxLines = 1
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.parseColor("#FFE59E"))
-                    },
-                    LinearLayout.LayoutParams(-2, -2)
-                )
-            }
-            body.addView(pill, Ui.lp(-2, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 8.dp(ctx)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            })
-        } else {
-            body.addView(preview, Ui.lp(-1, previewHeightDp.dp(ctx)))
-            val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
-            head.addView(Ui.title(ctx, t.title).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
-            head.addView(check, LinearLayout.LayoutParams(22.dp(ctx), 22.dp(ctx)))
-            body.addView(head, Ui.lp(-1, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 4.dp(ctx)))
-        }
+        body.addView(preview, Ui.lp(-1, previewHeightDp.dp(ctx)))
+        val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.title(ctx, t.title).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
+        head.addView(check, LinearLayout.LayoutParams(22.dp(ctx), 22.dp(ctx)))
+        body.addView(head, Ui.lp(-1, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 4.dp(ctx)))
 
         card.isClickable = true
         card.setOnClickListener { store.trailType = t; refreshSelection() }
         card.pressable()
-        cards[t] = card to check
+        cards[t] = Entry(card, check, null, null)
         return card
+    }
+
+    /** Astral Express: tanpa card/border, gambar penuh; pill nama di bawah gambar, menyala saat aktif. */
+    private fun astralBanner(t: TrailType, heightDp: Int): View {
+        val ctx = this
+        val radius = 28.dp(ctx).toFloat()   // sama dengan sudut card lain
+        val frame = FrameLayout(ctx).apply {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, outline: Outline) { outline.setRoundRect(0, 0, v.width, v.height, radius) }
+            }
+            clipToOutline = true
+        }
+        val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t) }
+        frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
+
+        val label = Ui.title(ctx, t.title).apply { maxLines = 1; gravity = Gravity.CENTER }
+        val pill = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER
+            setPadding(20.dp(ctx), 7.dp(ctx), 20.dp(ctx), 7.dp(ctx))
+            addView(label, LinearLayout.LayoutParams(-2, -2))
+        }
+        frame.addView(pill, FrameLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            bottomMargin = 14.dp(ctx)
+        })
+
+        frame.isClickable = true
+        frame.setOnClickListener { store.trailType = t; refreshSelection() }
+        frame.pressable()
+
+        val wrap = FrameLayout(ctx)
+        wrap.addView(frame, FrameLayout.LayoutParams(-1, heightDp.dp(ctx)))
+        cards[t] = Entry(wrap, null, pill, label)
+        return wrap
+    }
+
+    private fun styleAstralPill(pill: LinearLayout, label: TextView, on: Boolean) {
+        val ctx = this
+        pill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f
+            if (on) {
+                setColor(Color.parseColor("#FFD54F"))
+            } else {
+                setColor(Color.parseColor("#99000000"))
+                setStroke(1.dp(ctx), Color.parseColor("#E5B54B"))
+            }
+        }
+        label.setTextColor(if (on) Color.BLACK else Color.parseColor("#FFE59E"))
     }
 
     private fun refreshSelection() {
         val cur = store.trailType
-        for ((t, v) in cards) {
+        for ((t, e) in cards) {
             val on = t == cur
-            if (t == TrailType.ASTEROID) {
-                v.first.strokeWidth = if (on) 3.dp(this) else 2.dp(this)
-                v.first.strokeColor = if (on) Color.parseColor("#FFE082") else Color.parseColor("#B8892A")
+            if (e.pill != null && e.label != null) {
+                styleAstralPill(e.pill, e.label, on)
             } else {
-                v.first.strokeWidth = if (on) 2.dp(this) else 0
-                v.first.strokeColor = Ui.primary(this)
+                val card = e.view as MaterialCardView
+                card.strokeWidth = if (on) 2.dp(this) else 0
+                card.strokeColor = Ui.primary(this)
+                e.check?.visibility = if (on) View.VISIBLE else View.INVISIBLE
             }
-            v.second.visibility = if (on) View.VISIBLE else View.INVISIBLE
         }
     }
 }
