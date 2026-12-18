@@ -13,7 +13,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Tiga puluh lima jenis jejak gestur. */
+/** Tiga puluh enam jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -49,7 +49,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     CRACK("crack", "Kaca Retak", "Retakan kaca bercabang yang merambat dari titik sentuh."),
     RIBBON("ribbon", "Pita Satin", "Pita dua sisi yang memilin saat bergerak."),
     BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
-    HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam.");
+    HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam."),
+    WATERFLOW("waterflow", "Aliran Air", "Aliran air biru yang melebar di belakang jari, lengkap dengan riak lengkung dan percikan.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -90,6 +91,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
         RIBBON -> RibbonTrail(density)
         BUTTERFLY -> ButterflyTrail(density)
         HEX -> HexTrail(density)
+        WATERFLOW -> WaterFlowTrail(density)
     }
 
     companion object {
@@ -2042,6 +2044,159 @@ class HexTrail(d: Float) : Trail(d) {
             fill.color = withAlpha(col, 0.28f * al); c.drawPath(path, fill)
             edge.strokeWidth = 1.5f * d; edge.color = withAlpha(mix(col, Color.WHITE, 0.4f), 0.95f * al)
             c.drawPath(path, edge)
+        }
+    }
+}
+
+// ───────────────────────── 36. Aliran Air ─────────────────────────
+
+/**
+ * Aliran air: ujung jari sempit, makin ke belakang makin lebar. Badan air biru muda tembus pandang
+ * dengan garis tepi biru tua, kilau putih yang bergelombang, lengkung riak melintang, dan percikan kecil.
+ */
+class WaterFlowTrail(d: Float) : Trail(d) {
+    override val fadeMs = 600L
+    private val life = 1500L
+    private val maxPts = 480
+
+    private class Drop(var x: Float, var y: Float, var vx: Float, var vy: Float, val born: Long, val r: Float)
+
+    private val drops = ArrayList<Drop>()
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE; strokeWidth = 1.2f * d }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+
+    private val lx = FloatArray(maxPts); private val ly = FloatArray(maxPts)
+    private val rx = FloatArray(maxPts); private val ry = FloatArray(maxPts)
+    private val kk = FloatArray(maxPts); private val hw = FloatArray(maxPts)
+    private val dxs = FloatArray(maxPts); private val dys = FloatArray(maxPts)
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; return }
+        val dx = x - lastX
+        val dy = y - lastY
+        val len = hypot(dx, dy)
+        if (len < 14f * d) return
+        lastX = x; lastY = y
+        if (rnd() < 0.55f && drops.size < 40) {
+            val side = if (rnd() < 0.5f) 1f else -1f
+            val nx = -dy / len * side
+            val ny = dx / len * side
+            val sp = (40f + rnd() * 90f) * d
+            drops.add(Drop(x, y, nx * sp - dx / len * 25f * d, ny * sp - dy / len * 25f * d - 50f * d, t, (1.6f + rnd() * 2.2f) * d))
+        }
+    }
+
+    override fun hasLive(): Boolean = drops.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        val onDark = ColorUtils.calculateLuminance(ink) > 0.5      // wallpaper gelap
+        val body = if (onDark) 0xFF63B8E8.toInt() else 0xFF7FC4E6.toInt()
+        val edge = if (onDark) 0xFF9AD8F5.toInt() else 0xFF2F6F9F.toInt()
+        val shine = Color.WHITE
+
+        if (a > 0f) for (s in strokes) {
+            val p = s.pts
+            var start = p.size
+            while (start > 0 && now - p[start - 1].t < life) start--
+            val n = min(p.size - start, maxPts)
+            start = p.size - n
+            if (n < 2) continue
+
+            var nx = 0f; var ny = -1f; var ddx = 1f; var ddy = 0f
+            for (i in 0 until n) {
+                val q = p[start + i]
+                val p0 = p[max(start, start + i - 3)]
+                val p1 = p[min(p.size - 1, start + i + 3)]
+                val dx = p1.x - p0.x
+                val dy = p1.y - p0.y
+                val len = hypot(dx, dy)
+                if (len > 0.5f) { ddx = dx / len; ddy = dy / len; nx = -ddy; ny = ddx }
+                val k = (1f - (now - q.t) / life.toFloat()).coerceIn(0f, 1f)
+                val wob = 1f + 0.12f * sin((start + i) * 0.4f - now * 0.005f)
+                val half = (1.2f + 19f * (1f - k).pow(0.75f)) * d * wob / 2f
+                kk[i] = k; hw[i] = half; dxs[i] = ddx; dys[i] = ddy
+                lx[i] = q.x + nx * half; ly[i] = q.y + ny * half
+                rx[i] = q.x - nx * half; ry[i] = q.y - ny * half
+            }
+
+            // badan air
+            for (i in 1 until n) {
+                val k = (kk[i] + kk[i - 1]) / 2f
+                fill.color = withAlpha(body, 0.42f * k.pow(0.6f) * a)
+                path.reset()
+                path.moveTo(lx[i - 1], ly[i - 1]); path.lineTo(lx[i], ly[i])
+                path.lineTo(rx[i], ry[i]); path.lineTo(rx[i - 1], ry[i - 1]); path.close()
+                c.drawPath(path, fill)
+            }
+            // garis tepi
+            line.strokeWidth = 1.7f * d
+            for (i in 1 until n) {
+                val k = (kk[i] + kk[i - 1]) / 2f
+                line.color = withAlpha(edge, 0.9f * k.pow(0.5f) * a)
+                c.drawLine(lx[i - 1], ly[i - 1], lx[i], ly[i], line)
+                c.drawLine(rx[i - 1], ry[i - 1], rx[i], ry[i], line)
+            }
+            // kilau putih bergelombang di dalam badan air
+            line.strokeWidth = 1.4f * d
+            for (i in 1 until n) {
+                if (hw[i] < 3.5f * d) continue
+                val k = (kk[i] + kk[i - 1]) / 2f
+                val o1 = 0.42f + 0.12f * sin((start + i) * 0.3f - now * 0.006f)
+                val o2 = 0.30f + 0.10f * sin((start + i) * 0.25f - now * 0.005f + 2f)
+                val mx0 = (lx[i - 1] + rx[i - 1]) / 2f; val my0 = (ly[i - 1] + ry[i - 1]) / 2f
+                val mx1 = (lx[i] + rx[i]) / 2f; val my1 = (ly[i] + ry[i]) / 2f
+                line.color = withAlpha(shine, 0.75f * k * a)
+                c.drawLine(mx0 + (lx[i - 1] - mx0) * o1, my0 + (ly[i - 1] - my0) * o1,
+                    mx1 + (lx[i] - mx1) * o1, my1 + (ly[i] - my1) * o1, line)
+                line.color = withAlpha(shine, 0.45f * k * a)
+                c.drawLine(mx0 - (lx[i - 1] - mx0) * o2, my0 - (ly[i - 1] - my0) * o2,
+                    mx1 - (lx[i] - mx1) * o2, my1 - (ly[i] - my1) * o2, line)
+            }
+            // lengkung riak melintang (posisi tetap menurut indeks titik agar tidak berkedip)
+            line.strokeWidth = 1.3f * d
+            for (i in 0 until n) {
+                if ((start + i) % 11 != 0 || hw[i] < 5f * d) continue
+                val k = kk[i]
+                val mx = (lx[i] + rx[i]) / 2f; val my = (ly[i] + ry[i]) / 2f
+                val bulge = hw[i] * 0.9f
+                path.reset()
+                path.moveTo(lx[i] * 0.85f + mx * 0.15f, ly[i] * 0.85f + my * 0.15f)
+                path.quadTo(mx - dxs[i] * bulge, my - dys[i] * bulge,
+                    rx[i] * 0.85f + mx * 0.15f, ry[i] * 0.85f + my * 0.15f)
+                line.color = withAlpha(shine, 0.65f * k.pow(0.8f) * a)
+                c.drawPath(path, line)
+            }
+            // ujung jari
+            val h = head()
+            if (h != null) {
+                dot.color = withAlpha(body, 0.45f); c.drawCircle(h.x, h.y, 8f * d, dot)
+                dot.color = withAlpha(shine, 0.9f); c.drawCircle(h.x, h.y, 2.6f * d, dot)
+            }
+        }
+
+        // percikan
+        var i = drops.size - 1
+        while (i >= 0) {
+            val dr = drops[i]
+            val age = (now - dr.born) / 700f
+            if (age >= 1f) { drops.removeAt(i); i--; continue }
+            dr.x += dr.vx * dt / 1000f
+            dr.y += dr.vy * dt / 1000f
+            dr.vy += 260f * d * dt / 1000f
+            val al = (1f - age).pow(0.7f)
+            dot.color = withAlpha(body, 0.7f * al); c.drawCircle(dr.x, dr.y, dr.r, dot)
+            line.strokeWidth = 1.1f * d; line.color = withAlpha(edge, 0.9f * al)
+            val oldStyle = dot.style
+            dot.style = Paint.Style.STROKE; dot.strokeWidth = 1.1f * d; dot.color = withAlpha(edge, 0.9f * al)
+            c.drawCircle(dr.x, dr.y, dr.r, dot)
+            dot.style = oldStyle
+            i--
         }
     }
 }
