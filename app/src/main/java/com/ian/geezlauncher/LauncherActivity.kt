@@ -123,11 +123,26 @@ class LauncherActivity : AppCompatActivity() {
                     edgeFlash.flash(EdgeLightPrefs.errorColor(this))
                     Toast.makeText(this, I18n.t("launcher.not_found", hit.label), Toast.LENGTH_SHORT).show()
                 } else {
-                    if (store.hapticOnLaunch) layer.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    if (store.hapticOnLaunch) vibrateRecognized()
                     startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
         }
+    }
+
+    /** Getar tegas saat gestur dikenali; langsung ke Vibrator agar tidak bergantung pada setelan "getar sentuh" sistem. */
+    private fun vibrateRecognized() {
+        try {
+            val vib = if (android.os.Build.VERSION.SDK_INT >= 31)
+                (getSystemService(android.os.VibratorManager::class.java)).defaultVibrator
+            else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator)
+            if (vib.hasVibrator()) {
+                vib.vibrate(android.os.VibrationEffect.createOneShot(35L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                return
+            }
+        } catch (_: Exception) {}
+        layer.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS,
+            android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
     }
 
     override fun onStart() {
