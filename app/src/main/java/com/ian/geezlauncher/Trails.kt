@@ -2243,11 +2243,12 @@ private object AsteroidShapes {
  * yang berputar pelan lalu menjauh dari jalur.
  */
 class AsteroidTrail(d: Float) : Trail(d) {
-    // Segmen garis dan efek setelah sentuhan meredup cepat, bukan hilang serentak.
+    // fadeMs hanya untuk garis pita. Butiran dan asteroid tidak ikut fade release: mereka padam sendiri
+    // menurut umurnya, supaya tetap terlihat lama setelah jari diangkat dan tidak muncul lagi (fade ganda).
     override val fadeMs = 1200L
 
     private class Rock(var x: Float, var y: Float, var vx: Float, var vy: Float, val size: Float,
-                       var rot: Float, val rotV: Float, val shape: Int, val life: Float) { var age = 0f; var gen = 0 }
+                       var rot: Float, val rotV: Float, val shape: Int, val life: Float) { var age = 0f }
 
     private class Grain(
         var x: Float, var y: Float,
@@ -2257,19 +2258,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val spreadDelay: Float,
         val size: Float,
         val life: Float
-    ) { var age = 0f; var blue = false; var gen = 0 }
-
-    // Waktu release per generasi sentuhan. Base class mereset releasedAt ke -1 begitu garis habis,
-    // padahal partikel masih hidup; tanpa catatan sendiri alpha-nya melompat ke 1 (fade dua kali).
-    private var gen = 0
-    private var curRel = -1L
-    private var legacyRel = -1L
-
-    private fun fadeAlpha(rel: Long, now: Long): Float {
-        if (rel < 0L) return 1f
-        val p = ((now - rel).toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
-        return 1f - p * p * (3f - 2f * p)
-    }
+    ) { var age = 0f; var blue = false }
 
     private val rocks = ArrayList<Rock>()
     private val grains = ArrayList<Grain>()
@@ -2292,7 +2281,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
     }
 
     private fun spawnRock(x: Float, y: Float) {
-        if (rocks.size >= 150) return
+        if (rocks.size >= 220) return
         val side = if (rnd() < 0.5f) -1f else 1f
         val (vxDir, vyDir) = exhaustDirection(side, 0.25f + rnd() * 0.55f)
         val speed = (18f + rnd() * 58f) * d
@@ -2302,14 +2291,13 @@ class AsteroidTrail(d: Float) : Trail(d) {
             vxDir * speed, vyDir * speed,
             (1.6f + rnd() * rnd() * 4.4f) * d,
             rnd() * 360f, (rnd() - 0.5f) * 260f,
-            (rnd() * shapes).toInt().coerceAtMost(shapes - 1), 1300f + rnd() * 1500f
+            (rnd() * shapes).toInt().coerceAtMost(shapes - 1), 2800f + rnd() * 1500f
         )
-        rock.gen = gen
         rocks.add(rock)
     }
 
     private fun spawnGrain(x: Float, y: Float) {
-        if (grains.size >= 1800) return
+        if (grains.size >= 3200) return
         val side = if (rnd() < 0.5f) -1f else 1f
         val lateral = 0.18f + rnd() * 0.72f
         val (sx, sy) = exhaustDirection(side, lateral)
@@ -2323,18 +2311,13 @@ class AsteroidTrail(d: Float) : Trail(d) {
             (15f + rnd() * 42f) * d,
             120f + rnd() * 300f,
             (0.45f + rnd() * 1.65f) * d,
-            2100f + rnd() * 1300f
+            3600f + rnd() * 1300f
         )
-        grain.gen = gen
         grains.add(grain)
     }
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) {
-            // Partikel sentuhan sebelumnya melanjutkan fade-nya sendiri, tidak kembali ke alpha penuh.
-            legacyRel = if (curRel >= 0L) curRel else t
-            curRel = -1L
-            gen++
             lastX = x; lastY = y
             // Arah awal netral; arah sebenarnya diperbarui begitu jari mulai bergerak.
             dirX = 0f; dirY = -1f
@@ -2377,10 +2360,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val releaseProgress = if (releasedAt < 0L) 0f
             else ((now - releasedAt).toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
         val releaseEase = releaseProgress * releaseProgress * (3f - 2f * releaseProgress)
-        if (releasedAt >= 0L) curRel = releasedAt
         val globalAlpha = if (releasedAt < 0L) 1f else 1f - releaseEase
-        val curAlpha = fadeAlpha(curRel, now)
-        val legacyAlpha = fadeAlpha(legacyRel, now)
 
         // Garis berbentuk pita meruncing: ungu dan tipis di ujung ekor,
         // lalu makin tebal dan berubah menjadi kuning mendekati ujung jari.
@@ -2447,7 +2427,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             val fadeStart = 0.58f
             val naturalFade = if (lifeProgress <= fadeStart) 1f
                 else (1f - (lifeProgress - fadeStart) / (1f - fadeStart)).coerceIn(0f, 1f).pow(1.35f)
-            val alpha = naturalFade * (if (g.gen == gen) curAlpha else legacyAlpha)
+            val alpha = naturalFade
             // Menjelang hilang, warna butiran bergeser halus dari emas ke ungu kebiruan.
             val shiftRaw = ((lifeProgress - 0.5f) / 0.4f).coerceIn(0f, 1f)
             val shift = shiftRaw * shiftRaw * (3f - 2f * shiftRaw)
@@ -2474,7 +2454,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             val p = r.age / r.life
             val sz = r.size * (r.age / 120f).coerceIn(0f, 1f)
             if (sz < 0.3f) { i--; continue }
-            val al = (if (p > 0.66f) ((1f - p) / 0.34f).coerceIn(0f, 1f) else 1f) * (if (r.gen == gen) curAlpha else legacyAlpha)
+            val al = (if (p > 0.66f) ((1f - p) / 0.34f).coerceIn(0f, 1f) else 1f)
             if (p < 0.48f) {
                 fill.color = withAlpha(gold, 0.16f * (1f - p / 0.48f) * al)
                 c.drawCircle(r.x, r.y, sz * 1.8f, fill)
