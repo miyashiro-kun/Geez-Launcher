@@ -133,6 +133,10 @@ class LauncherActivity : AppCompatActivity() {
             layer.trail = store.trailType.create(resources.displayMetrics.density)
         }
         applyWallpaperTheme()
+        // cek rilis baru di GitHub (maks. tiap 6 jam); muncul otomatis tanpa cek manual
+        Updater.autoCheck(this) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) UpdateUi.showDialog(this)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

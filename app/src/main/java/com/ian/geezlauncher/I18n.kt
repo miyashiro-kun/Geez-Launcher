@@ -194,6 +194,24 @@ object I18n {
         "tt.crack" to r("Kaca Retak", "Kaca Retak", "ひび割れガラス", "Hibiware garasu", "Cracked Glass"),
         "tt.ribbon" to r("Pita Satin", "Pita Satin", "サテンリボン", "Saten ribon", "Satin Ribbon"),
         "tt.butterfly" to r("Kupu-kupu", "Kupu-kupu", "蝶", "Chō", "Butterflies"),
-        "tt.hex" to r("Sarang Lebah", "Sarang Tawon", "ハニカム", "Hanikamu", "Honeycomb")
+        "tt.hex" to r("Sarang Lebah", "Sarang Tawon", "ハニカム", "Hanikamu", "Honeycomb"),
+        "upd.title" to r("Pembaruan", "Pembaruan", "アップデート", "Appudēto", "Updates"),
+        "upd.current" to r("Versi terpasang v{0}", "Versi kapasang v{0}", "インストール済み v{0}", "Insutōru zumi v{0}", "Installed version v{0}"),
+        "upd.uptodate" to r("Sudah versi terbaru (v{0})", "Wis versi paling anyar (v{0})", "最新バージョンです (v{0})", "Saishin bājon desu (v{0})", "You're up to date (v{0})"),
+        "upd.check" to r("Cek pembaruan", "Cek pembaruan", "更新を確認", "Kōshin o kakunin", "Check for updates"),
+        "upd.checking" to r("Memeriksa pembaruan…", "Lagi mriksa pembaruan…", "更新を確認中…", "Kōshin o kakunin-chū…", "Checking for updates…"),
+        "upd.available" to r("Versi {0} tersedia", "Versi {0} kasedhiya", "バージョン {0} があります", "Bājon {0} ga arimasu", "Version {0} is available"),
+        "upd.ignore" to r("Abaikan", "Anggep wae", "無視", "Mushi", "Ignore"),
+        "upd.download" to r("Download", "Download", "ダウンロード", "Daunrōdo", "Download"),
+        "upd.downloading" to r("Mengunduh {0}…", "Lagi ngunduh {0}…", "{0} をダウンロード中…", "{0} o daunrōdo-chū…", "Downloading {0}…"),
+        "upd.downloaded" to r("{0} selesai diunduh", "{0} rampung diundhuh", "{0} のダウンロード完了", "{0} no daunrōdo kanryō", "{0} downloaded"),
+        "upd.ready" to r("Siap dipasang.", "Siap dipasang.", "インストールできます。", "Insutōru dekimasu.", "Ready to install."),
+        "upd.install" to r("Install", "Install", "インストール", "Insutōru", "Install"),
+        "upd.later" to r("Nanti", "Mengko", "あとで", "Atode", "Later"),
+        "upd.retry" to r("Coba lagi", "Coba maneh", "再試行", "Saishikō", "Retry"),
+        "upd.error" to r("Gagal: {0}", "Gagal: {0}", "失敗しました: {0}", "Shippai shimashita: {0}", "Failed: {0}"),
+        "upd.allow_install" to r("Izinkan Geez Launcher memasang aplikasi, lalu tekan Install lagi.", "Ijinke Geez Launcher masang aplikasi, banjur pencet Install maneh.", "Geez Launcherにアプリのインストールを許可してから、もう一度インストールを押してください。", "Geez Launcher ni apuri no insutōru o kyoka shite kara, mō ichido insutōru o oshite kudasai.", "Allow Geez Launcher to install apps, then tap Install again."),
+        "upd.no_apk" to r("Release tidak memiliki file APK", "Release ora duwe file APK", "リリースにAPKがありません", "Rirīsu ni APK ga arimasen", "The release has no APK file"),
+        "upd.incomplete" to r("Unduhan tidak lengkap", "Undhuhan ora lengkap", "ダウンロードが不完全です", "Daunrōdo ga fukanzen desu", "Download incomplete")
     )
 }

@@ -39,6 +39,12 @@ class AboutActivity : AppCompatActivity() {
         hero.body.addView(Ui.badge(this, "v$version"))
         addCard(hero)
 
+        // pembaruan: cek, unduh (dengan progres), pasang
+        val upd = Ui.card(this)
+        upd.body.addView(Ui.title(this, I18n.t("upd.title")), Ui.lp(-1, -2, b = 8.dp(this)))
+        upd.body.addView(UpdateUi.panel(this, null))
+        addCard(upd)
+
         // deskripsi
         val desc = Ui.card(this)
         desc.body.addView(Ui.body(this, I18n.t("about.desc")))

@@ -57,6 +57,10 @@ flowchart LR
 - **Jeda antar goresan** bisa diatur (0,3 sampai 1,5 detik).
 - **Gestur terdaftar** tampil sebagai kartu grid. Tiap kartu memutar ulang goresannya satu per satu dengan garis neon putih di atas latar gelap, seperti diagram urutan goresan, dan bisa dihapus dari situ.
 
+### Pembaruan
+- **Cek pembaruan otomatis** dari GitHub Releases saat launcher dibuka (maks. tiap 6 jam), lengkap dengan pop up *Abaikan* / *Download*.
+- **Unduh dengan progres** dan tombol *Batal*. Dialog boleh ditutup, progres tetap terlihat di *Tentang*. Setelah selesai: *Install* atau *Nanti*.
+
 ### 🌈 35 jejak gestur
 Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pemilihan.
 
