@@ -6,9 +6,11 @@ import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -34,16 +36,26 @@ class TrailSettingsActivity : AppCompatActivity() {
         val rows = ArrayList<LinearLayout>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
-        // Astral Express tampil solo di paling atas: portrait selebar layar, landscape selebar 2 kolom di tengah.
-        val solo = TrailType.ASTEROID
-        val soloRow = LinearLayout(this)
-        if (perRow > 2) soloRow.addView(View(this), Ui.lp(0, 1, (perRow - 2) / 2f, l = 4.dp(this), r = 4.dp(this)))
-        soloRow.addView(trailCard(solo, 200), Ui.lp(0, -1, if (perRow > 2) 2f else 1f, l = 4.dp(this), r = 4.dp(this)))
-        if (perRow > 2) soloRow.addView(View(this), Ui.lp(0, 1, (perRow - 2) / 2f, l = 4.dp(this), r = 4.dp(this)))
-        col.addView(soloRow, Ui.lp(-1, -2, b = 8.dp(this)))
-        rows.add(soloRow)
+        // Banner di paling atas (Astral Express + Sunbringer Flags): bisa digeser horizontal dan menempel (snap) per banner.
+        val banners = listOf(TrailType.ASTEROID, TrailType.FLAG)
+        val bannerRow = LinearLayout(this)
+        val screenW = resources.displayMetrics.widthPixels
+        val bannerW = ((screenW - 24.dp(this)) * (if (perRow > 2) 0.5f else 0.88f)).toInt()
+        val strip = LinearLayout(this)
+        for (t in banners) strip.addView(trailCard(t, 200), LinearLayout.LayoutParams(bannerW, -2).apply {
+            leftMargin = 4.dp(this@TrailSettingsActivity); rightMargin = 4.dp(this@TrailSettingsActivity)
+        })
+        val hsv = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+        }
+        enableSnap(hsv, bannerW + 8.dp(this))
+        bannerRow.addView(hsv, Ui.lp(-1, -2))
+        col.addView(bannerRow, Ui.lp(-1, -2, b = 8.dp(this)))
+        rows.add(bannerRow)
 
-        for (pair in TrailType.values().filter { it != solo }.chunked(perRow)) {
+        for (pair in TrailType.values().filter { it !in banners }.chunked(perRow)) {
             val row = LinearLayout(this)
             for (t in pair) row.addView(trailCard(t), Ui.lp(0, -1, 1f, l = 4.dp(this), r = 4.dp(this)))
             repeat(perRow - pair.size) { row.addView(View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this))) }
@@ -56,9 +68,31 @@ class TrailSettingsActivity : AppCompatActivity() {
         refreshSelection()
     }
 
+    /** Setelah geseran berhenti, tempelkan ke banner terdekat. */
+    private fun enableSnap(h: HorizontalScrollView, step: Int) {
+        var touching = false
+        val snap = Runnable {
+            if (!touching && step > 0) {
+                val target = Math.round(h.scrollX / step.toFloat()) * step
+                if (target != h.scrollX) h.smoothScrollTo(target, 0)
+            }
+        }
+        h.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { touching = true; h.removeCallbacks(snap) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; h.postDelayed(snap, 140L) }
+            }
+            false
+        }
+        h.setOnScrollChangeListener { _, _, _, _, _ ->
+            h.removeCallbacks(snap)
+            if (!touching) h.postDelayed(snap, 140L)
+        }
+    }
+
     private fun trailCard(t: TrailType, previewHeightDp: Int = 120): View {
         val ctx = this
-        if (t == TrailType.ASTEROID) return astralBanner(t, previewHeightDp)
+        if (t == TrailType.ASTEROID || t == TrailType.FLAG) return astralBanner(t, previewHeightDp)
 
         val card = Ui.card(ctx)
         val body = card.getChildAt(0) as LinearLayout
@@ -82,7 +116,7 @@ class TrailSettingsActivity : AppCompatActivity() {
         return card
     }
 
-    /** Astral Express: tanpa card/border, gambar penuh; pill nama di bawah gambar, menyala saat aktif. */
+    /** Banner (Astral Express, Sunbringer Flags): tanpa card/border, gambar penuh; pill nama di bawah gambar, menyala saat aktif. */
     private fun astralBanner(t: TrailType, heightDp: Int): View {
         val ctx = this
         val radius = 28.dp(ctx).toFloat()   // sama dengan sudut card lain
