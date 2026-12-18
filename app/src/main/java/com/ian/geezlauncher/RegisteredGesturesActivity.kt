@@ -3,6 +3,9 @@ package com.ian.geezlauncher
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
 import android.os.Bundle
 import android.os.SystemClock
@@ -17,7 +20,7 @@ import kotlin.math.min
 
 /**
  * Gestur terdaftar: grid 2 kolom seperti layar Jejak gestur.
- * Tiap kartu memutar ulang goresan gestur itu (urut per goresan) memakai gaya jejak yang sedang dipilih.
+ * Tiap kartu memutar ulang goresan gestur itu satu per satu dengan cahaya neon putih.
  */
 class RegisteredGesturesActivity : AppCompatActivity() {
 
@@ -74,7 +77,7 @@ class RegisteredGesturesActivity : AppCompatActivity() {
         val card = Ui.card(this)
         val body = card.getChildAt(0) as LinearLayout
         body.setPadding(8.dp(this), 8.dp(this), 8.dp(this), 8.dp(this))
-        val preview = GesturePreviewView(this, e.strokes).apply { setTrailType(store.trailType) }
+        val preview = GesturePreviewView(this, e.strokes)
         body.addView(preview, Ui.lp(-1, 120.dp(this)))
 
         val head = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -91,79 +94,95 @@ class RegisteredGesturesActivity : AppCompatActivity() {
 }
 
 /**
- * Pratinjau gestur tersimpan: menggambar ulang tiap goresan berurutan dengan gaya jejak terpilih,
- * lalu jeda sebentar dan mengulang.
+ * Pratinjau gestur tersimpan, ala diagram urutan goresan: tiap goresan digambar berurutan dengan
+ * garis neon putih dan tetap terlihat sampai gestur selesai, lalu memudar dan mengulang. Tanpa angka.
+ * Latarnya selalu gelap agar cahaya putihnya terbaca di tema terang maupun gelap.
  */
 class GesturePreviewView(ctx: Context, private val strokes: List<List<PointF>>) : View(ctx) {
 
     private val d = ctx.resources.displayMetrics.density
-    private var trail: Trail = TrailType.NEON.create(d)
 
-    private val DRAW = 850L      // durasi satu goresan
-    private val GAP = 220L       // jeda antar goresan
-    private val HOLD = 1500L     // tahan setelah selesai (jejak memudar)
+    private val DRAW = 900L      // durasi satu goresan
+    private val GAP = 260L       // jeda antar goresan
+    private val HOLD = 1500L     // tahan setelah selesai
+    private val FADE = 400L      // memudar di akhir tahan
     private val n = strokes.size
     private val cycle = n * DRAW + max(0, n - 1) * GAP + HOLD
+    private val start = SystemClock.uptimeMillis()
 
-    private var start = SystemClock.uptimeMillis()
-    private var cycleIdx = -1L
-    private val added = IntArray(n)
-    private val ended = BooleanArray(n)
-    private var released = false
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+
+    private var mapped: List<FloatArray> = emptyList()   // x0,y0,x1,y1,... dalam piksel
 
     init {
-        background = Ui.shape(Ui.containerHighest(ctx), 24f * d)
+        background = Ui.shape(0xFF111116.toInt(), 24f * d)
         outlineProvider = ViewOutlineProvider.BACKGROUND
         clipToOutline = true
-        trail.ink = Ui.onSurface(ctx)
     }
 
-    fun setTrailType(t: TrailType) {
-        trail = t.create(d)
-        trail.ink = Ui.onSurface(context)
-        start = SystemClock.uptimeMillis()
-        cycleIdx = -1L
-        invalidate()
-    }
-
-    private fun map(p: PointF): FloatArray {
-        val s = min(width, height) * 0.62f
-        return floatArrayOf(width / 2f + p.x * s, height / 2f + p.y * s)
-    }
-
-    private fun step(now: Long) {
-        if (n == 0 || width == 0) return
-        val el = now - start
-        val idx = el / cycle
-        val t = el % cycle
-        if (idx != cycleIdx) {
-            cycleIdx = idx
-            added.fill(0); ended.fill(false); released = false
-        }
-        for (k in 0 until n) {
-            val s0 = k * (DRAW + GAP)
-            if (t < s0) break
-            val pts = strokes[k]
-            if (pts.size < 2) continue
-            val p = ((t - s0) / DRAW.toFloat()).coerceAtMost(1f)
-            val target = (p * (pts.size - 1)).toInt() + 1
-            while (added[k] < target) {
-                val xy = map(pts[added[k]])
-                val ts = start + idx * cycle + s0 + added[k] * DRAW / (pts.size - 1)
-                if (added[k] == 0) trail.begin(xy[0], xy[1], ts) else trail.add(xy[0], xy[1], ts)
-                added[k]++
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        val s = min(w, h) * 0.6f
+        mapped = strokes.map { st ->
+            FloatArray(st.size * 2).also { a ->
+                st.forEachIndexed { i, p -> a[i * 2] = w / 2f + p.x * s; a[i * 2 + 1] = h / 2f + p.y * s }
             }
-            if (p >= 1f && !ended[k]) { trail.end(); ended[k] = true }
         }
-        if (!released && t >= (n - 1) * (DRAW + GAP) + DRAW) {
-            trail.release(now); released = true
+    }
+
+    /** Tambahkan satu goresan ke [path] sampai progres [p] (0..1), dihaluskan seperti NeonTrail. */
+    private fun addStroke(a: FloatArray, p: Float): FloatArray? {
+        val cnt = a.size / 2
+        if (cnt < 2) return null
+        val f = p.coerceIn(0f, 1f) * (cnt - 1)
+        val i = f.toInt().coerceAtMost(cnt - 1)
+        val frac = f - i
+        val pts = ArrayList<Float>((i + 2) * 2)
+        for (k in 0..i) { pts.add(a[k * 2]); pts.add(a[k * 2 + 1]) }
+        if (i < cnt - 1 && frac > 0f) {
+            pts.add(a[i * 2] + (a[(i + 1) * 2] - a[i * 2]) * frac)
+            pts.add(a[i * 2 + 1] + (a[(i + 1) * 2 + 1] - a[i * 2 + 1]) * frac)
         }
+        val m = pts.size / 2
+        if (m < 2) return null
+        path.moveTo(pts[0], pts[1])
+        for (k in 1 until m) {
+            val lx = pts[(k - 1) * 2]; val ly = pts[(k - 1) * 2 + 1]
+            val qx = pts[k * 2]; val qy = pts[k * 2 + 1]
+            path.quadTo(lx, ly, (lx + qx) / 2f, (ly + qy) / 2f)
+        }
+        path.lineTo(pts[(m - 1) * 2], pts[(m - 1) * 2 + 1])
+        return floatArrayOf(pts[(m - 1) * 2], pts[(m - 1) * 2 + 1])
     }
 
     override fun onDraw(canvas: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        step(now)
-        trail.draw(canvas, now)
+        if (n > 0 && mapped.size == n) {
+            val t = (SystemClock.uptimeMillis() - start) % cycle
+            val drawEnd = n * DRAW + (n - 1) * GAP
+            val alpha = if (t < drawEnd + HOLD - FADE) 1f
+                        else (1f - (t - (drawEnd + HOLD - FADE)) / FADE.toFloat()).coerceIn(0f, 1f)
+
+            path.reset()
+            var head: FloatArray? = null
+            for (k in 0 until n) {
+                val s0 = k * (DRAW + GAP)
+                if (t < s0) break
+                val p = ((t - s0) / DRAW.toFloat()).coerceAtMost(1f)
+                val tip = addStroke(mapped[k], p)
+                if (p < 1f) head = tip
+            }
+
+            line.strokeWidth = 14f * d; line.color = withAlpha(Color.WHITE, 0.10f * alpha); canvas.drawPath(path, line)
+            line.strokeWidth = 8f * d;  line.color = withAlpha(Color.WHITE, 0.22f * alpha); canvas.drawPath(path, line)
+            line.strokeWidth = 3f * d;  line.color = withAlpha(Color.WHITE, alpha);         canvas.drawPath(path, line)
+            head?.let {
+                dot.color = withAlpha(Color.WHITE, 0.25f * alpha); canvas.drawCircle(it[0], it[1], 10f * d, dot)
+                dot.color = withAlpha(Color.WHITE, 0.9f * alpha);  canvas.drawCircle(it[0], it[1], 4f * d, dot)
+            }
+        }
         postInvalidateOnAnimation()
     }
 }
