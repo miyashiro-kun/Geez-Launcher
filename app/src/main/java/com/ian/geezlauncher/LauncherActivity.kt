@@ -86,7 +86,7 @@ class LauncherActivity : AppCompatActivity() {
         layer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         layer.addView(ghost, FrameLayout.LayoutParams(0, 0))
         layer.addView(handle, FrameLayout.LayoutParams(HANDLE.dp(this), HANDLE.dp(this)))
-        layer.addView(trash, FrameLayout.LayoutParams(-1, 170.dp(this), Gravity.BOTTOM))
+        layer.addView(trash, FrameLayout.LayoutParams(-1, 200.dp(this), Gravity.BOTTOM))
         setupResizeHandle()
         edgeFlash = EdgeFlashView(this)
         layer.addView(edgeFlash, FrameLayout.LayoutParams(-1, -1))
@@ -104,7 +104,7 @@ class LauncherActivity : AppCompatActivity() {
         layer.onGesture = { strokes ->
             val hit = GestureRecognizer.match(strokes, store.all(), store.tolerance)
             if (hit == null) {
-                edgeFlash.flash()
+                edgeFlash.flash(EdgeLightPrefs.errorColor(this))
             } else {
                 val i = packageManager.getLaunchIntentForPackage(hit.pkg)
                 if (i == null) Toast.makeText(this, "${hit.label} tidak ditemukan", Toast.LENGTH_SHORT).show()

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.graphics.Color
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -23,6 +24,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var store: GestureStore
     private lateinit var gestureCard: MaterialCardView
     private lateinit var trailCard: MaterialCardView
+    private lateinit var flash: EdgeFlashView
 
     private val MaterialCardView.body: LinearLayout get() = getChildAt(0) as LinearLayout
 
@@ -46,12 +48,18 @@ class SettingsActivity : AppCompatActivity() {
         addCard(gapCard())
         addCard(gridCard())
         addCard(scrimCard())
+        addCard(edgeCard())
         addCard(dimCard())
         addCard(logCard())
         addCard(systemCard())
 
-        setContentView(Ui.screen(this, "Pengaturan", "Jejak, gestur, dan perilaku launcher",
-            ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
+        flash = EdgeFlashView(this)
+        setContentView(android.widget.FrameLayout(this).apply {
+            addView(Ui.screen(this@SettingsActivity, "Pengaturan", "Jejak, gestur, dan perilaku launcher",
+                ScrollView(this@SettingsActivity).apply { isVerticalScrollBarEnabled = false; addView(col) }),
+                android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(flash, android.widget.FrameLayout.LayoutParams(-1, -1))
+        })
         Ui.stagger(cards, 90L)
     }
 
@@ -258,6 +266,64 @@ class SettingsActivity : AppCompatActivity() {
         labeledSlider(b, "Durasi fade", "${ScrimPrefs.dimMs(this)} ms", 4.dp(this), 100f, 600f, 50f,
             ScrimPrefs.dimMs(this).toFloat(), { "$it ms" }) { ScrimPrefs.setDimMs(this, it) }
         return c
+    }
+
+    // ───────── warna edge light ─────────
+
+    private fun edgeCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, "Edge light"))
+        b.addView(Ui.muted(this, "Cahaya di sisi layar sebagai pengganti notifikasi. Pilih warna untuk tiap kejadian.")
+            .apply { setPadding(0, 4.dp(context), 0, 4.dp(context)) })
+        colorPicker(b, "Gestur tidak dikenali", 10.dp(this), EdgeLightPrefs.errorColor(this), { EdgeLightPrefs.setErrorColor(this, it) })
+        colorPicker(b, "Gestur berhasil ditambahkan", 14.dp(this), EdgeLightPrefs.addColor(this), { EdgeLightPrefs.setAddColor(this, it) })
+        return c
+    }
+
+    private val swatches = intArrayOf(
+        0xFFFF1744.toInt(), 0xFFFF9100.toInt(), 0xFFFFC400.toInt(), 0xFF00E676.toInt(), 0xFF1DE9B6.toInt(),
+        0xFF00E5FF.toInt(), 0xFF2979FF.toInt(), 0xFFD500F9.toInt(), 0xFFFF4081.toInt(), 0xFFFFFFFF.toInt())
+
+    private fun colorPicker(b: LinearLayout, label: String, topMargin: Int, initial: Int, save: (Int) -> Unit) {
+        var current = initial
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.body(this, label), Ui.lp(0, -2, 1f))
+        head.addView(Ui.button(this, "Coba", Ui.Btn.TONAL) { flash.flash(current) })
+        b.addView(head, Ui.lp(-1, -2, t = topMargin))
+
+        val dots = ArrayList<View>()
+        fun refresh() {
+            swatches.forEachIndexed { i, col ->
+                val on = col == current
+                dots[i].background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(col)
+                    setStroke(if (on) 3.dp(this@SettingsActivity) else 1.dp(this@SettingsActivity),
+                        if (on) Ui.primary(this@SettingsActivity) else 0x55888888)
+                }
+            }
+        }
+        val row = LinearLayout(this).apply { setPadding(0, 8.dp(context), 0, 4.dp(context)) }
+        swatches.forEach { col ->
+            val v = View(this).apply {
+                setOnClickListener { current = col; save(col); refresh(); flash.flash(col) }
+                pressable()
+            }
+            dots.add(v)
+            row.addView(v, Ui.lp(36.dp(this), 36.dp(this), r = 10.dp(this)))
+        }
+        b.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(row)
+        })
+        refresh()
+
+        val hsv = FloatArray(3)
+        Color.colorToHSV(initial, hsv)
+        b.addView(Ui.muted(this, "Warna kustom (geser untuk memilih corak)"), Ui.lp(-1, -2, t = 4.dp(this)))
+        b.addView(slider(0f, 360f, 1f, hsv[0]) { h ->
+            current = Color.HSVToColor(floatArrayOf(h, 1f, 1f)); save(current); refresh()
+        })
     }
 
     // ───────── rekam log ─────────

@@ -29,6 +29,17 @@ object ScrimPrefs {
     fun setStrength(ctx: Context, v: Int) = p(ctx).edit().putInt("strength", v).apply()
 }
 
+/** Warna cahaya tepi (edge light). */
+object EdgeLightPrefs {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("edgelight", Context.MODE_PRIVATE)
+    /** Gestur tidak dikenali. */
+    fun errorColor(ctx: Context) = p(ctx).getInt("error", 0xFFFF1744.toInt())
+    /** Gestur berhasil ditambahkan. */
+    fun addColor(ctx: Context) = p(ctx).getInt("add", 0xFF00E676.toInt())
+    fun setErrorColor(ctx: Context, v: Int) = p(ctx).edit().putInt("error", v).apply()
+    fun setAddColor(ctx: Context, v: Int) = p(ctx).edit().putInt("add", v).apply()
+}
+
 /** Gradasi gelap di tepi atas/bawah agar ikon status bar & navigasi tetap terbaca di wallpaper cerah. */
 class ScrimView(ctx: Context) : View(ctx) {
     private var topOn = false
