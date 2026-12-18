@@ -30,6 +30,23 @@ flowchart LR
     C -- tidak cocok --> E[Edge light berkedip merah]
 ```
 
+## 📸 Tangkapan layar
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_132210.jpg" width="200"><br><sub>Layar utama</sub></td>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131835.jpg" width="200"><br><sub>Daftarkan gestur</sub></td>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131857.jpg" width="200"><br><sub>Gestur terdaftar</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131906.jpg" width="200"><br><sub>Jejak gestur</sub></td>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_125250.jpg" width="200"><br><sub>Widget</sub></td>
+    <td align="center"><img src="raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131953.jpg" width="200"><br><sub>Pengaturan</sub></td>
+  </tr>
+</table>
+</div>
+
 ## 🎯 Fitur
 
 ### Gestur
@@ -65,8 +82,6 @@ Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pem
 - **Redupkan layar saat gestur** dengan fade lembut, kekuatan dan durasinya bisa diatur.
 - **Edge light.** Kedipan cahaya di tepi layar sebagai pengganti toast: warna berbeda untuk *gestur tidak dikenali* dan *gestur berhasil ditambahkan*.
 - Ikon adaptive + monochrome (themed icon Android 13+), serta transisi layar dengan emphasized easing.
-
-![Tampilan]([https://github.com](https://github.com/miyashiro-kun/Ss-galery-/blob/main/Screenshot_20261218_132210.jpg))
 
 ### 🌐 Bahasa
 Pilih di **Pengaturan → Sistem → Bahasa** (paling atas), berlaku langsung tanpa restart manual:
