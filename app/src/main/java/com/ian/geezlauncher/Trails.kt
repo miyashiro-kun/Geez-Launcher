@@ -2367,19 +2367,23 @@ class AsteroidTrail(d: Float) : Trail(d) {
             for (stroke in strokes) {
                 val pts = stroke.pts
                 if (pts.size < 2) continue
-                val firstVisible = pts.indexOfFirst { (now - it.t).coerceAtLeast(0L) < lineLifeMs.toLong() }
-                if (firstVisible < 0) continue
-                val start = maxOf(1, firstVisible)
-                val span = (pts.lastIndex - start).coerceAtLeast(1).toFloat()
-                for (k in start..pts.lastIndex) {
+                // Jangan geser titik awal gradasi mengikuti firstVisible. Pergeseran itu
+                // membuat warna/ketebalan seluruh ruas berubah mendadak saat ruas tua kedaluwarsa.
+                // Kunci gradasi ke indeks asli stroke agar tetap stabil sepanjang animasi.
+                val lastIndex = pts.lastIndex.coerceAtLeast(1).toFloat()
+                for (k in 1..pts.lastIndex) {
                     val p = pts[k - 1]
                     val q = pts[k]
                     val age = (now - q.t).coerceAtLeast(0L).toFloat()
-                    val segmentAlpha = (1f - age / lineLifeMs).coerceIn(0f, 1f) * globalAlpha
-                    if (segmentAlpha <= 0.005f) continue
+                    val life = (1f - age / lineLifeMs).coerceIn(0f, 1f)
+                    // Smoothstep di ujung umur mencegah ruas tampak berkedip saat menghilang.
+                    val smoothLife = life * life * (3f - 2f * life)
+                    val segmentAlpha = smoothLife * globalAlpha
+                    if (segmentAlpha <= 0.002f) continue
 
                     // 0 = ekor/ungu/runcing, 1 = dekat jari/kuning/tebal.
-                    val along = ((k - start + 0.5f) / span).coerceIn(0f, 1f)
+                    // Nilai along tidak dihitung ulang dari ruas yang masih terlihat.
+                    val along = ((k - 0.5f) / lastIndex).coerceIn(0f, 1f)
                     val eased = along * along * (3f - 2f * along)
                     val color = mix(tailPurple, fingerYellow, eased)
                     val width = (0.28f + 3.05f * eased) * d
