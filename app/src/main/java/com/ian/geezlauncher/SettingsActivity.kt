@@ -134,7 +134,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun slider(from: Float, to: Float, step: Float, value: Float, onChange: (Float) -> Unit): Slider =
         Slider(this).apply {
-            valueFrom = from; valueTo = to; stepSize = step; this.value = value
+            valueFrom = from; valueTo = to; stepSize = step
+            // Material Slider melempar IllegalStateException bila nilai awal tidak
+            // tepat kelipatan stepSize (mis. hue 348,36 dengan step 1). Selaraskan dulu.
+            val snapped = from + Math.round((value - from) / step) * step
+            this.value = snapped.coerceIn(from, to)
             addOnChangeListener { _, v, fromUser -> if (fromUser) onChange(v) }
         }
 
