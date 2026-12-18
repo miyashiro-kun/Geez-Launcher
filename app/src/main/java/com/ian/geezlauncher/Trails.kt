@@ -155,7 +155,7 @@ abstract class Trail(protected val d: Float) {
         if (s != null) s.done = true
     }
 
-    fun release(now: Long) { if (strokes.isNotEmpty()) releasedAt = now }
+    open fun release(now: Long) { if (strokes.isNotEmpty()) releasedAt = now }
 
     /** Hapus garis; partikel yang sudah terlanjur muncul dibiarkan padam sendiri. */
     fun clear() { strokes.clear(); releasedAt = -1L }
@@ -2268,6 +2268,8 @@ class AsteroidTrail(d: Float) : Trail(d) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    // Opacity tiap ruas disimpan tepat saat jari dilepas agar tidak ada timer fade kedua.
+    private val releaseSegmentAlphas = ArrayList<ArrayList<Float>>()
 
     // Dorongan selalu dominan ke belakang arah gerakan; sebaran samping hanya variasi.
     private fun exhaustDirection(side: Float, lateral: Float): Pair<Float, Float> {
@@ -2315,6 +2317,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) {
+            releaseSegmentAlphas.clear()
             lastX = x; lastY = y
             // Arah awal netral; arah sebenarnya diperbarui begitu jari mulai bergerak.
             dirX = 0f; dirY = -1f
@@ -2345,6 +2348,24 @@ class AsteroidTrail(d: Float) : Trail(d) {
         lastX = x; lastY = y
     }
 
+    override fun release(now: Long) {
+        if (releasedAt >= 0L || strokes.isEmpty()) return
+        releaseSegmentAlphas.clear()
+        // Ambil opacity persis pada frame pelepasan. Sesudah ini, setiap ruas
+        // hanya dikalikan satu fade global sehingga tidak ada fade prematur/kedua.
+        for (stroke in strokes) {
+            val snapshot = ArrayList<Float>()
+            val pts = stroke.pts
+            for (k in 1..pts.lastIndex) {
+                val age = (now - pts[k].t).coerceAtLeast(0L).toFloat()
+                val life = (1f - age / 900f).coerceIn(0f, 1f)
+                snapshot.add(life * life * (3f - 2f * life))
+            }
+            releaseSegmentAlphas.add(snapshot)
+        }
+        super.release(now)
+    }
+
     override fun hasLive() = rocks.isNotEmpty() || grains.isNotEmpty()
 
     override fun render(c: Canvas, now: Long, dt: Long) {
@@ -2366,13 +2387,8 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val lineLifeMs = 900f
         val tailPurple = 0xFF9B55FF.toInt()
         val fingerYellow = 0xFFFFF000.toInt()
-        // Saat jari dilepas, bekukan umur relatif tiap ruas pada waktu release.
-        // Setelah itu hanya globalAlpha yang memudarkan seluruh sisa garis.
-        // Ini mencegah ruas terakhir terkena dua fade sekaligus (umur ruas + release fade),
-        // yang sebelumnya membuat ujung trail tampak berkedip tepat sebelum hilang.
-        val lineAgeNow = if (releasedAt >= 0L) releasedAt else now
         if (globalAlpha > 0f) {
-            for (stroke in strokes) {
+            for ((strokeIndex, stroke) in strokes.withIndex()) {
                 val pts = stroke.pts
                 if (pts.size < 2) continue
                 // Jangan geser titik awal gradasi mengikuti firstVisible. Pergeseran itu
@@ -2382,11 +2398,13 @@ class AsteroidTrail(d: Float) : Trail(d) {
                 for (k in 1..pts.lastIndex) {
                     val p = pts[k - 1]
                     val q = pts[k]
-                    val age = (lineAgeNow - q.t).coerceAtLeast(0L).toFloat()
+                    val age = (now - q.t).coerceAtLeast(0L).toFloat()
                     val life = (1f - age / lineLifeMs).coerceIn(0f, 1f)
-                    // Smoothstep di ujung umur mencegah ruas tampak berkedip saat menghilang.
-                    val smoothLife = life * life * (3f - 2f * life)
-                    val segmentAlpha = smoothLife * globalAlpha
+                    // Saat masih digambar, ekor menua per ruas. Setelah release,
+                    // pakai snapshot opacity dan hanya jalankan satu fade global.
+                    val liveSegmentAlpha = life * life * (3f - 2f * life)
+                    val frozenAlpha = releaseSegmentAlphas.getOrNull(strokeIndex)?.getOrNull(k - 1)
+                    val segmentAlpha = (if (releasedAt >= 0L) frozenAlpha ?: 0f else liveSegmentAlpha) * globalAlpha
                     if (segmentAlpha <= 0f) continue
 
                     // 0 = ekor/ungu/runcing, 1 = dekat jari/kuning/tebal.
