@@ -59,7 +59,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
     ECG("ecg", "Detak Jantung", "Garis monitor jantung hijau dengan lonjakan denyut yang menjalar mengikuti goresan."),
     SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
-    FLAG("flag", "Bendera Api Bintang", "Bendera biru-malam panjang yang berkibar di belakang jarimu, ujungnya berkobar seperti lidah api, dengan tiga bintang 4 sudut besar, sedang, kecil di dekat tiang."),
+    FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, ujungnya berkobar seperti lidah api, dengan tiga bintang 4 sudut besar, sedang, kecil di dekat tiang."),
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
@@ -2941,7 +2941,7 @@ class SerpentTrail(d: Float) : Trail(d) {
     }
 }
 
-// ───────────────────────── 43. Bendera Api Bintang ─────────────────────────
+// ───────────────────────── 43. Sunbringer Flags ─────────────────────────
 
 /**
  * Bendera biru-malam panjang yang menempel pada "tiang" di ujung jari dan berkibar di belakang goresan.
@@ -2954,9 +2954,9 @@ class FlagTrail(d: Float) : Trail(d) {
 
     private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) { var age = 0f }
 
-    private val n = 40                       // jumlah ruas sepanjang bendera
+    private val n = 48                       // jumlah ruas sepanjang bendera
     private val k = 7                        // jumlah lidah api di ujung
-    private val len = 230f * d
+    private val len = 300f * d                  // 30% lebih panjang dari sebelumnya (230)
     private val hw = 19f * d                 // setengah lebar bendera
     private val u0 = 0.60f                   // di sini badan mulai terpecah jadi lidah api
     private val tau = 6.2831855f
@@ -2994,8 +2994,10 @@ class FlagTrail(d: Float) : Trail(d) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
-    private val starU = floatArrayOf(0.44f, 0.346f, 0.218f)      // kecil, sedang, besar (makin dekat tiang makin besar)
-    private val starAt = floatArrayOf(0.064f, 0.085f, 0.128f)    // panjang lengan searah bendera (× panjang bendera)
+    // Bintang (kecil, sedang, besar) dipatok pada jarak tetap dari tiang dalam dp, jadi tetap di dekat ujung sentuh
+    // walau bendera dipanjangkan. Makin dekat tiang makin besar.
+    private val starPos = floatArrayOf(101f, 80f, 50f)
+    private val starArm = floatArrayOf(14.7f, 19.6f, 29.4f)      // panjang lengan searah bendera (dp)
     private val starBn = floatArrayOf(0.36f, 0.50f, 0.78f)       // panjang lengan tegak lurus (× setengah lebar)
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
@@ -3154,7 +3156,7 @@ class FlagTrail(d: Float) : Trail(d) {
 
         // tiga bintang 4 sudut: kecil → sedang → besar menuju tiang, saling bertumpuk
         for (idx in 0 until 3) {
-            val fi = starU[idx] * (n - 1)
+            val fi = (starPos[idx] * d / len).coerceAtMost(0.9f) * (n - 1)
             val i0 = fi.toInt().coerceIn(0, n - 2)
             val i1 = i0 + 1
             val f = fi - i0
@@ -3165,7 +3167,7 @@ class FlagTrail(d: Float) : Trail(d) {
             val l = hypot(tx, ty)
             if (l < 0.001f) { tx = ux * -1f; ty = uy * -1f } else { tx /= l; ty /= l }
             val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
-            val at = starAt[idx] * len * pulse
+            val at = starArm[idx] * d * pulse
             val bn = starBn[idx] * hw * pulse * ws[i0]
             star(sx, sy, tx, ty, at * 1.55f, bn * 1.45f)
             fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.28f * a); c.drawPath(starPath, fill)
