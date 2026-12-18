@@ -1,6 +1,6 @@
 <div align="center">
 
-# ![✍️](https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/7632b64f-bbcd-4e42-b4dc-478cf8fefa2d.jpg) Geez Launcher
+<img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/7632b64f-bbcd-4e42-b4dc-478cf8fefa2d.jpg" width="200"></br> Geez Launcher
 
 **Tanpa ikon. Tanpa drawer. Cukup gambar.**
 
