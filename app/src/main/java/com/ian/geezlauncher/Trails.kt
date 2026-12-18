@@ -53,7 +53,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
     HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam."),
     WATERFLOW("waterflow", "Aliran Air", "Aliran air biru yang melebar di belakang jari, lengkap dengan riak lengkung dan percikan."),
-    ASTEROID("asteroid", "Astral Express Trail", "Pita butiran emas ala percikan rel kereta antariksa, memudar jadi ungu, dengan asteroid kecil yang berhamburan."),
+    ASTEROID("asteroid", "Astral Express Trail", "Semburan butiran emas yang menyempit di ujung jari lalu melebar seperti pasir tertiup udara, dengan bara biru yang muncul saat partikel memudar dan asteroid kecil."),
     LAVA("lava", "Lava Cair", "Gumpalan lava pijar yang menetes, mendingin dari kuning ke merah, lalu mengerak jadi batu gelap."),
     GEAR("gear", "Roda Gigi", "Roda gigi kuningan berbagai ukuran yang berputar saling berlawanan di sepanjang goresan."),
     NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
@@ -2238,17 +2238,17 @@ private object AsteroidShapes {
 }
 
 /**
- * Jejak kereta di antariksa: pita butiran emas yang memudar jadi pink lalu ungu, serpihan gelap
- * bertebaran ke atas, lampu depan dengan kilau lensa di ujung jari, dan asteroid-asteroid kecil
+ * Jejak kereta di antariksa: semburan butiran emas yang menyempit di ujung jari lalu melebar acak
+ * seperti pasir tertiup udara, bara biru yang muncul terlambat saat butiran memudar, dan asteroid kecil
  * yang berputar pelan lalu menjauh dari jalur.
  */
 class AsteroidTrail(d: Float) : Trail(d) {
-    override val fadeMs = 2200L
+    override val fadeMs = 3400L
 
     private class Rock(var x: Float, var y: Float, var vx: Float, var vy: Float, val size: Float,
                        var rot: Float, val rotV: Float, val shape: Int, val life: Float) { var age = 0f }
     private class Grain(var x: Float, var y: Float, var vx: Float, var vy: Float,
-                        val size: Float, val life: Float, val blue: Boolean = false) { var age = 0f }
+                        val size: Float, val life: Float, var blue: Boolean = false) { var age = 0f }
 
     private val rocks = ArrayList<Rock>()
     private val grains = ArrayList<Grain>()
@@ -2256,7 +2256,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
     private var lastY = 0f
     private var dirX = 1f
     private var dirY = 0f
-    private val window = 2400L
+    private val window = 3200L
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -2279,17 +2279,20 @@ class AsteroidTrail(d: Float) : Trail(d) {
         ))
     }
 
-    private fun spawnGrain(x: Float, y: Float, blue: Boolean = false) {
-        if (grains.size >= 850) return
-        val a = rnd() * 6.2832f
-        val sp = (if (blue) 18f else 12f) + rnd() * (if (blue) 75f else 62f)
-        val speed = sp * d
+    private fun spawnGrain(x: Float, y: Float) {
+        if (grains.size >= 1800) return
+        val nx = -dirY
+        val ny = dirX
+        val back = (24f + rnd() * 92f) * d
+        val scatter = (rnd() - 0.5f) * 150f * d
+        val side = (rnd() - 0.5f) * 18f * d
         grains.add(Grain(
-            x + (rnd() - 0.5f) * 5f * d, y + (rnd() - 0.5f) * 5f * d,
-            cos(a) * speed - dirX * (if (blue) 12f else 34f) * d,
-            sin(a) * speed - dirY * (if (blue) 12f else 34f) * d,
-            (if (blue) 1.0f else 0.8f) * d + rnd() * (if (blue) 2.0f else 1.7f) * d,
-            (if (blue) 650f else 900f) + rnd() * (if (blue) 650f else 1000f), blue
+            x + nx * side + (rnd() - 0.5f) * 3f * d,
+            y + ny * side + (rnd() - 0.5f) * 3f * d,
+            -dirX * back + nx * scatter,
+            -dirY * back + ny * scatter,
+            (0.45f + rnd() * 1.65f) * d,
+            1500f + rnd() * 1900f
         ))
     }
 
@@ -2299,8 +2302,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             val a = rnd() * 6.2832f
             dirX = cos(a); dirY = sin(a)
             repeat(5) { spawnRock(x, y) }
-            repeat(16) { spawnGrain(x, y) }
-            repeat(5) { spawnGrain(x, y, true) }
+            repeat(28) { spawnGrain(x, y) }
             return
         }
         val dx = x - lastX
@@ -2311,32 +2313,24 @@ class AsteroidTrail(d: Float) : Trail(d) {
         dirY = dirY * 0.35f + dy / dist * 0.65f
         val nl = hypot(dirX, dirY).coerceAtLeast(0.001f)
         dirX /= nl; dirY /= nl
-        val steps = min(10, (dist / (3.5f * d)).toInt()).coerceAtLeast(1)
+        val steps = min(18, (dist / (2.2f * d)).toInt()).coerceAtLeast(1)
         for (i in 1..steps) {
             val f = i / steps.toFloat()
             val px = lastX + dx * f
             val py = lastY + dy * f
-            repeat(5) { spawnGrain(px, py) }
-            if (rnd() < 0.82f) spawnRock(px, py)
-            if (rnd() < 0.72f) spawnGrain(px, py, true)
+            repeat(12) { spawnGrain(px, py) }
+            if (rnd() < 0.42f) spawnRock(px, py)
         }
         lastX = x; lastY = y
     }
 
     override fun hasLive() = rocks.isNotEmpty() || grains.isNotEmpty()
 
-    private fun ribbonColor(k: Float, hot: Int, gold: Int, pink: Int, violet: Int): Int = when {
-        k > 0.55f -> mix(gold, hot, (k - 0.55f) / 0.45f)
-        k > 0.25f -> mix(pink, gold, (k - 0.25f) / 0.30f)
-        else -> mix(violet, pink, k / 0.25f)
-    }
 
     override fun render(c: Canvas, now: Long, dt: Long) {
         val onDark = ColorUtils.calculateLuminance(ink) > 0.5
-        val hot = if (onDark) 0xFFFFF8D0.toInt() else 0xFFFFB300.toInt()
-        val gold = if (onDark) 0xFFFFC928.toInt() else 0xFFF57C00.toInt()
-        val pink = if (onDark) 0xFFF3B6E6.toInt() else 0xFFC2185B.toInt()
-        val violet = if (onDark) 0xFF7E57C2.toInt() else 0xFF4527A0.toInt()
+        val hot = if (onDark) 0xFFFFF8D5.toInt() else 0xFFFFC02E.toInt()
+        val gold = if (onDark) 0xFFFFC52E.toInt() else 0xFFFFA000.toInt()
         val rockBody = if (onDark) 0xFF2E2A52.toInt() else 0xFF3B3560.toInt()
         val rim = if (onDark) 0xFFB39DDB.toInt() else 0xFF7E6BB5.toInt()
         val blue = 0xFF258BFF.toInt()
@@ -2344,39 +2338,39 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val a = fade(now)
 
         if (a > 0f) {
-            // Partikel emas membentuk pita yang makin melebar dan berombak ke arah ekor.
+            // Jejak emas menyempit di ujung jari lalu melebar acak seperti pasir tersapu semburan udara.
             eachRecent(now, window) { p, q, k ->
                 val dx = q.x - p.x
                 val dy = q.y - p.y
                 val len = hypot(dx, dy)
                 if (len < 0.3f) return@eachRecent
-                var nx = -dy / len
-                var ny = dx / len
-                if (ny > 0f) { nx = -nx; ny = -ny }
+                val nx = -dy / len
+                val ny = dx / len
                 val age = 1f - k
-                val wave = 0.72f + 0.28f * sin((q.t * 0.012f) + age * 13f)
-                val spread = (3f + 28f * age) * d * wave
-                fill.color = withAlpha(ribbonColor(k * 0.72f, hot, gold, pink, violet), 0.72f * k.pow(0.42f) * a)
-                for (j in 0 until 11) {
-                    val off = ((hash01(p.t, j + 5) - 0.5f) * 2f + 0.34f * age) * spread
-                    val along = hash01(q.t, j + 61)
-                    val radius = (0.65f + hash01(q.t, j + 9) * 1.7f) * d
-                    c.drawCircle(p.x + dx * along + nx * off, p.y + dy * along + ny * off, radius, fill)
+                val spread = (2.0f + 42f * age * age) * d
+                val count = 18
+                for (j in 0 until count) {
+                    val side = (hash01(q.t, j + 31) - 0.5f) * 2f
+                    val along = hash01(p.t + q.t, j + 91)
+                    val rearBias = age * (0.25f + hash01(q.t, j + 121) * 0.75f)
+                    val off = side * spread * rearBias
+                    val px = p.x + dx * along + nx * off - dx / len * age * 5f * d
+                    val py = p.y + dy * along + ny * off - dy / len * age * 5f * d
+                    val radius = (0.35f + hash01(q.t, j + 9) * 1.45f) * d
+                    fill.color = withAlpha(mix(gold, hot, hash01(q.t, j + 151) * 0.55f),
+                        (0.20f + 0.62f * k.pow(0.48f)) * a)
+                    c.drawCircle(px, py, radius, fill)
                 }
             }
 
-            // Inti cahaya emas lebih tebal, terang, dan kontinu.
+            // Inti emas tipis: rapat di kepala gesture, cepat pecah menjadi butiran di belakang.
             eachRecent(now, window) { p, q, k ->
-                val kk = k.pow(0.58f)
-                val col = ribbonColor(k, hot, gold, pink, violet)
-                line.strokeWidth = (3.5f + 12f * k) * d
-                line.color = withAlpha(col, 0.20f * kk * a)
+                val kk = k.pow(0.72f)
+                line.strokeWidth = (0.8f + 4.2f * k) * d
+                line.color = withAlpha(gold, 0.42f * kk * a)
                 c.drawLine(p.x, p.y, q.x, q.y, line)
-                line.strokeWidth = (1.8f + 5.2f * k) * d
-                line.color = withAlpha(mix(col, hot, 0.62f), 0.92f * kk * a)
-                c.drawLine(p.x, p.y, q.x, q.y, line)
-                line.strokeWidth = (0.7f + 1.7f * k) * d
-                line.color = withAlpha(0xFFFFFFFF.toInt(), 0.62f * kk * a)
+                line.strokeWidth = (0.45f + 1.25f * k) * d
+                line.color = withAlpha(hot, 0.88f * kk * a)
                 c.drawLine(p.x, p.y, q.x, q.y, line)
             }
         }
@@ -2391,6 +2385,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             g.vx *= drag; g.vy *= drag
             g.x += g.vx * sec; g.y += g.vy * sec
             val p = g.age / g.life
+            if (!g.blue && p > 0.76f && rnd() < 0.045f) g.blue = true
             val al = (1f - p).pow(0.72f)
             if (g.blue) {
                 fill.color = withAlpha(blue, 0.30f * al)
@@ -2398,7 +2393,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
                 fill.color = withAlpha(ice, 0.95f * al)
                 c.drawCircle(g.x, g.y, g.size * (1.15f - 0.35f * p), fill)
             } else {
-                fill.color = withAlpha(ribbonColor(1f - p, hot, gold, pink, violet), al)
+                fill.color = withAlpha(mix(gold, hot, 0.35f), al)
                 c.drawCircle(g.x, g.y, g.size * (1.2f - 0.35f * p), fill)
             }
             j--
@@ -2431,15 +2426,11 @@ class AsteroidTrail(d: Float) : Trail(d) {
             i--
         }
 
-        // Ujung energi biru seperti api plasma, dengan halo dan semburan kecil.
+        // Kilau kecil di ujung jari tetap emas; warna biru hanya muncul dari butiran tua.
         val h = head()
         if (h != null) {
-            fill.color = withAlpha(blue, 0.12f); c.drawCircle(h.x, h.y, 25f * d, fill)
-            fill.color = withAlpha(blue, 0.28f); c.drawCircle(h.x, h.y, 15f * d, fill)
-            fill.color = withAlpha(ice, 0.95f); c.drawCircle(h.x, h.y, 4.2f * d, fill)
-            line.strokeWidth = 2.2f * d; line.color = withAlpha(blue, 0.85f)
-            c.drawLine(h.x - dirX * 15f * d, h.y - dirY * 15f * d, h.x + dirX * 15f * d, h.y + dirY * 15f * d, line)
-            repeat(3) { spawnGrain(h.x, h.y, true) }
+            fill.color = withAlpha(gold, 0.16f); c.drawCircle(h.x, h.y, 9f * d, fill)
+            fill.color = withAlpha(hot, 0.88f); c.drawCircle(h.x, h.y, 2.0f * d, fill)
         }
     }
 }
