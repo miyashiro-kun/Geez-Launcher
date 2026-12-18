@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.graphics.Color
 import android.view.View
+import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -18,6 +19,10 @@ import com.google.android.material.R as MR
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.slider.Slider
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -33,34 +38,59 @@ class SettingsActivity : AppCompatActivity() {
         LogRecorder.init(this)
         store = GestureStore(this)
 
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16.dp(context), 4.dp(context), 16.dp(context), 32.dp(context))
-        }
-        val cards = ArrayList<View>()
-        fun addCard(v: View) { col.addView(v, Ui.lp(-1, -2, b = 12.dp(this))); cards.add(v) }
-
         trailCard = Ui.card(this)
-        addCard(trailCard)
         gestureCard = Ui.card(this)
-        addCard(gestureCard)
-        addCard(sensitivityCard())
-        addCard(gapCard())
-        addCard(gridCard())
-        addCard(scrimCard())
-        addCard(edgeCard())
-        addCard(dimCard())
-        addCard(logCard())
-        addCard(systemCard())
+
+        // Pengaturan dibagi 3 tab yang bisa digeser: Gestur · Tampilan · Sistem.
+        val tabs = listOf<Pair<String, List<View>>>(
+            "Gestur" to listOf(trailCard, gestureCard, sensitivityCard(), gapCard()),
+            "Tampilan" to listOf(gridCard(), dimCard(), scrimCard(), edgeCard()),
+            "Sistem" to listOf(logCard(), systemCard()))
+
+        val pages = tabs.map { (_, cards) ->
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16.dp(context), 8.dp(context), 16.dp(context), 32.dp(context))
+            }
+            for (c in cards) col.addView(c, Ui.lp(-1, -2, b = 12.dp(this)))
+            ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) } as View
+        }
+
+        val pager = ViewPager2(this).apply {
+            adapter = PageAdapter(pages)
+            offscreenPageLimit = pages.size
+        }
+        val tabBar = TabLayout(this).apply {
+            tabMode = TabLayout.MODE_FIXED
+            tabGravity = TabLayout.GRAVITY_FILL
+        }
+        TabLayoutMediator(tabBar, pager) { tab, i -> tab.text = tabs[i].first }.attach()
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tabBar, Ui.lp(-1, -2))
+            addView(pager, Ui.lp(-1, 0, 1f))
+        }
 
         flash = EdgeFlashView(this)
         setContentView(android.widget.FrameLayout(this).apply {
-            addView(Ui.screen(this@SettingsActivity, "Pengaturan", "Jejak, gestur, dan perilaku launcher",
-                ScrollView(this@SettingsActivity).apply { isVerticalScrollBarEnabled = false; addView(col) }),
+            addView(Ui.screen(this@SettingsActivity, "Pengaturan", "Jejak, gestur, dan perilaku launcher", content),
                 android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(flash, android.widget.FrameLayout.LayoutParams(-1, -1))
         })
-        Ui.stagger(cards, 90L)
+        Ui.stagger(tabs[0].second, 90L)
+    }
+
+    /** Tiap tab = satu halaman yang sudah jadi; ViewPager2 hanya menggesernya. */
+    private class PageAdapter(private val pages: List<View>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = pages.size
+        override fun getItemViewType(position: Int) = position
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = pages[viewType]
+            v.layoutParams = ViewGroup.LayoutParams(-1, -1)
+            return object : RecyclerView.ViewHolder(v) {}
+        }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
     }
 
     override fun onResume() {
@@ -85,43 +115,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshGestures() {
         val b = gestureCard.body
         b.removeAllViews()
-        val items = store.all()
-
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.title(this, "Gestur terdaftar"), Ui.lp(0, -2, 1f))
-        head.addView(Ui.badge(this, "${items.size}"))
-        b.addView(head, Ui.lp(-1, -2, b = 8.dp(this)))
-
-        if (items.isEmpty()) {
-            b.addView(Ui.muted(this, "Belum ada gestur. Daftarkan satu untuk membuka aplikasi dengan coretan, boleh beberapa goresan.")
-                .apply { setPadding(0, 4.dp(context), 0, 14.dp(context)) })
-        }
-
-        val ink = Ui.onSurface(this)
-        for (e in items) {
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 6.dp(context), 0, 6.dp(context))
-            }
-            val img = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                background = Ui.shape(Ui.containerHighest(context), 18.dp(context).toFloat())
-                setImageBitmap(store.render(e, 160, ink))
-            }
-            row.addView(img, LinearLayout.LayoutParams(60.dp(this), 60.dp(this)))
-            val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            tcol.addView(Ui.body(this, e.label).apply { maxLines = 1 })
-            tcol.addView(Ui.muted(this, "${e.strokes.size} goresan"))
-            row.addView(tcol, Ui.lp(0, -2, 1f, l = 16.dp(this), r = 8.dp(this)))
-            row.addView(Ui.iconButton(this, R.drawable.ic_delete, "Hapus gestur ${e.label}") {
-                Ui.confirm(this, "Hapus gestur untuk ${e.label}?", "Hapus") { store.remove(e.id); refreshGestures() }
-            })
-            b.addView(row)
-        }
-
-        b.addView(Ui.button(this, "Daftarkan gestur", Ui.Btn.FILLED, R.drawable.ic_add) {
-            startActivity(Intent(this, RegisterGestureActivity::class.java))
-        }, Ui.lp(-1, -2, t = 12.dp(this)))
+        val n = store.all().size
+        val sub = if (n == 0) "Belum ada · daftarkan coretan untuk membuka aplikasi"
+                  else "$n gestur · lihat animasi garis dan kelola"
+        b.addView(linkRow(R.drawable.ic_gesture, "Gestur terdaftar", sub) {
+            startActivity(Intent(this, RegisteredGesturesActivity::class.java))
+        })
     }
 
     // ───────── slider ─────────

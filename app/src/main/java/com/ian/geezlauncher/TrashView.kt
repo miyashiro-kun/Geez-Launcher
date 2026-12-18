@@ -84,7 +84,7 @@ class TrashView(ctx: Context) : View(ctx) {
         dome.moveTo(0f, edge)
         dome.quadTo(w / 2f, 2f * peak - edge, w, edge)
         dome.lineTo(w, h); dome.lineTo(0f, h); dome.close()
-        bg.color = back
+        bg.color = ColorUtils.setAlphaComponent(back, 0x99)   // semi transparan; lubang ikon tetap pakai `back` solid
         c.drawPath(dome, bg)
 
         // ikon tempat sampah
