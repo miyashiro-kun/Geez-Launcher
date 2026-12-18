@@ -15,7 +15,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Empat puluh dua jenis jejak gestur. */
+/** Empat puluh empat jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -58,7 +58,9 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     GEAR("gear", "Roda Gigi", "Roda gigi kuningan berbagai ukuran yang berputar saling berlawanan di sepanjang goresan."),
     NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
     ECG("ecg", "Detak Jantung", "Garis monitor jantung hijau dengan lonjakan denyut yang menjalar mengikuti goresan."),
-    SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang.");
+    SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
+    FLAG("flag", "Bendera Api Bintang", "Bendera biru-malam panjang yang berkibar di belakang jarimu, ujungnya berkobar seperti lidah api, dengan tiga bintang 4 sudut besar, sedang, kecil di dekat tiang."),
+    SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -106,6 +108,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
         NOTE -> NoteTrail(density)
         ECG -> EcgTrail(density)
         SERPENT -> SerpentTrail(density)
+        FLAG -> FlagTrail(density)
+        SLASH -> SlashTrail(density)
     }
 
     companion object {
@@ -2934,5 +2938,443 @@ class SerpentTrail(d: Float) : Trail(d) {
                 fill.color = withAlpha(Color.BLACK, a); c.drawCircle(ex, ey, hr * 0.13f, fill)
             }
         }
+    }
+}
+
+// ───────────────────────── 43. Bendera Api Bintang ─────────────────────────
+
+/**
+ * Bendera biru-malam panjang yang menempel pada "tiang" di ujung jari dan berkibar di belakang goresan.
+ * Badan bendera bergelombang, ujungnya pecah jadi lidah api yang berubah bentuk tiap saat,
+ * dan di dekat tiang ada tiga bintang 4 sudut (besar, sedang, kecil) yang saling menyatu.
+ * Bentuknya mengikuti bendera.xml: isi navy #0D1B3E, garis tepi dalam #304D87, bintang putih.
+ */
+class FlagTrail(d: Float) : Trail(d) {
+    override val fadeMs = 650L
+
+    private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) { var age = 0f }
+
+    private val n = 40                       // jumlah ruas sepanjang bendera
+    private val k = 7                        // jumlah lidah api di ujung
+    private val len = 230f * d
+    private val hw = 19f * d                 // setengah lebar bendera
+    private val u0 = 0.60f                   // di sini badan mulai terpecah jadi lidah api
+    private val tau = 6.2831855f
+
+    // rantai fisika (ikut jari) dan hasil setelah dikibarkan
+    private val px = FloatArray(n)
+    private val py = FloatArray(n)
+    private val cx = FloatArray(n)
+    private val cy = FloatArray(n)
+    private val nrx = FloatArray(n)
+    private val nry = FloatArray(n)
+    private val ws = FloatArray(n)
+    private val ends = FloatArray(k)
+    private val tipX = FloatArray(k)
+    private val tipY = FloatArray(k)
+    private val topX = FloatArray(n)
+    private val topY = FloatArray(n)
+    private val botX = FloatArray(n)
+    private val botY = FloatArray(n)
+
+    private var hx = 0f
+    private var hy = 0f
+    private var ux = -0.98f                  // arah angin: berlawanan dengan gerak jari
+    private var uy = 0.2f
+    private var tailX = -1f
+    private var tailY = 0f
+    private var speed = 0f
+    private var fresh = true
+    private var bornAt = 0L
+    private var sparkAcc = 0f
+    private val sparks = ArrayList<Spark>()
+
+    private val path = Path()
+    private val starPath = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private val starU = floatArrayOf(0.44f, 0.346f, 0.218f)      // kecil, sedang, besar (makin dekat tiang makin besar)
+    private val starAt = floatArrayOf(0.064f, 0.085f, 0.128f)    // panjang lengan searah bendera (× panjang bendera)
+    private val starBn = floatArrayOf(0.36f, 0.50f, 0.78f)       // panjang lengan tegak lurus (× setengah lebar)
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) {
+            fresh = true
+            hx = x; hy = y
+            for (i in 0 until n) { px[i] = x; py[i] = y }
+            speed = 0f
+        }
+    }
+
+    override fun hasLive() = sparks.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        val h = strokes.lastOrNull()?.pts?.lastOrNull()
+        val sec = dt / 1000f
+        val t = now.toFloat()
+        if (h != null && a > 0f) {
+            if (fresh) { fresh = false; bornAt = now }
+            val unf = ((now - bornAt) / 320f).coerceIn(0f, 1f)           // bendera terurai dari tiang
+            val ease = 1f - (1f - unf) * (1f - unf)
+            stepChain(h.x, h.y, sec, len / (n - 1) * (0.04f + 0.96f * ease))
+            shape(t)
+            drawFlag(c, t, a)
+            spawnSparks(sec, a)
+        }
+        drawSparks(c, sec)
+    }
+
+    /** Rantai titik mengikuti jari, lalu pelan-pelan melurus searah angin. */
+    private fun stepChain(x: Float, y: Float, sec: Float, spacing: Float) {
+        val mx = x - hx
+        val my = y - hy
+        val mv = hypot(mx, my)
+        val inst = if (sec > 0f) mv / sec / d else 0f
+        speed += (inst - speed) * min(1f, sec * 6f)
+        if (mv > 0.8f * d) {
+            val blend = min(1f, sec * 7f)
+            ux += (-mx / mv - ux) * blend
+            uy += (-my / mv - uy) * blend
+            val l = hypot(ux, uy)
+            if (l > 0.001f) { ux /= l; uy /= l }
+        }
+        hx = x; hy = y
+        px[0] = x; py[0] = y
+        val relax = 1f - exp(-2.4f * sec)
+        for (i in 1 until n) {
+            px[i] += (hx + ux * spacing * i - px[i]) * relax
+            py[i] += (hy + uy * spacing * i - py[i]) * relax
+            var vx = px[i] - px[i - 1]
+            var vy = py[i] - py[i - 1]
+            var l = hypot(vx, vy)
+            if (l < 0.001f) { vx = ux; vy = uy; l = 1f }
+            px[i] = px[i - 1] + vx / l * spacing
+            py[i] = py[i - 1] + vy / l * spacing
+        }
+    }
+
+    /** Beri gelombang kibar pada rantai dan hitung panjang tiap lidah api. */
+    private fun shape(t: Float) {
+        val amp = 0.75f + min(0.8f, speed / 1100f)
+        for (i in 0 until n) {
+            val u = i / (n - 1f)
+            val i0 = if (i > 0) i - 1 else 0
+            val i1 = if (i < n - 1) i + 1 else n - 1
+            var tx = px[i1] - px[i0]
+            var ty = py[i1] - py[i0]
+            val l = hypot(tx, ty)
+            if (l < 0.001f) { tx = ux; ty = uy } else { tx /= l; ty /= l }
+            val nx = -ty
+            val ny = tx
+            nrx[i] = nx; nry[i] = ny
+            val ph = u * tau * 1.55f - t * 0.0125f
+            val w = (sin(ph) + 0.32f * sin(2.3f * ph + 1.3f)) * (1.2f + 15f * u.pow(1.25f)) * d * amp
+            cx[i] = px[i] + nx * w
+            cy[i] = py[i] + ny * w
+            ws[i] = 1f + 0.16f * cos(ph) * min(1f, u * 3f)
+        }
+        val tl = hypot(px[n - 1] - px[n - 4], py[n - 1] - py[n - 4])
+        if (tl > 0.001f) { tailX = (px[n - 1] - px[n - 4]) / tl; tailY = (py[n - 1] - py[n - 4]) / tl }
+        for (j in 0 until k) {
+            val v = -1f + (2f * j + 1f) / k
+            val bias = 1f - v * v                                      // lidah tengah paling panjang
+            val flick = 0.5f + 0.5f * sin(t * 0.0075f + j * 2.3f + sin(t * 0.003f + j) * 1.6f)
+            ends[j] = (u0 + (1f - u0) * (0.48f + 0.52f * (0.4f * bias + 0.6f * flick))).coerceAtMost(1f)
+            val i = (ends[j] * (n - 1)).toInt().coerceIn(0, n - 1)
+            val u = i / (n - 1f)
+            val tt = ((u - u0) / (1f - u0)).coerceIn(0f, 1f)
+            val lat = v * hw + sin(t * 0.011f + j * 1.9f - u * 13f) * hw * 0.5f * tt.pow(1.3f)
+            tipX[j] = cx[i] + nrx[i] * lat
+            tipY[j] = cy[i] + nry[i] * lat
+        }
+    }
+
+    /**
+     * Satu lapis bendera = gabungan [k] pita; tiap pita runcing menjadi lidah api setelah [u0].
+     * [scale] < 1 membuat versi lebih kecil (untuk garis tepi dalam), [grow] > 0 menebalkan (untuk cahaya).
+     */
+    private fun buildPass(scale: Float, grow: Float, t: Float) {
+        path.rewind()
+        val startI = if (scale < 1f) ((1f - scale) * 6f).toInt() else 0
+        for (j in 0 until k) {
+            val v = -1f + (2f * j + 1f) / k
+            val endS = u0 + (ends[j] - u0) * scale
+            val last = min(n - 1, Math.ceil((endS * (n - 1)).toDouble()).toInt())
+            var m = 0
+            for (i in startI..last) {
+                val u = i / (n - 1f)
+                val g = if (u <= u0) 1f else 1f - ((u - u0) / (endS - u0)).coerceIn(0f, 1f).pow(0.8f)
+                var lat = v * hw * scale * ws[i]
+                if (u > u0) {
+                    val tt = (u - u0) / (1f - u0)
+                    lat += sin(t * 0.011f + j * 1.9f - u * 13f) * hw * 0.5f * scale * tt.pow(1.3f)
+                }
+                val half = hw / k * 1.35f * scale * g * ws[i] + grow * min(1f, g * 3f)
+                val mx = cx[i] + nrx[i] * lat
+                val my = cy[i] + nry[i] * lat
+                topX[m] = mx + nrx[i] * half; topY[m] = my + nry[i] * half
+                botX[m] = mx - nrx[i] * half; botY[m] = my - nry[i] * half
+                m++
+            }
+            if (m < 2) continue
+            path.moveTo(topX[0], topY[0])
+            for (q in 1 until m) path.lineTo(topX[q], topY[q])
+            for (q in m - 1 downTo 0) path.lineTo(botX[q], botY[q])
+            path.close()
+        }
+    }
+
+    private fun pass(scale: Float, grow: Float, color: Int, alpha: Float, t: Float) {
+        buildPass(scale, grow, t)
+        fill.style = Paint.Style.FILL
+        fill.color = withAlpha(color, alpha)
+        c0.drawPath(path, fill)
+    }
+
+    private lateinit var c0: Canvas
+
+    private fun drawFlag(c: Canvas, t: Float, a: Float) {
+        c0 = c
+        pass(1f, 7f * d, 0xFF3F7BFF.toInt(), 0.20f * a, t)         // cahaya luar
+        pass(1f, 3f * d, 0xFF6FA2FF.toInt(), 0.40f * a, t)         // tepi biru terang
+        pass(1f, 0f, 0xFF0D1B3E.toInt(), a, t)                     // badan navy
+        pass(0.85f, 0f, 0xFF304D87.toInt(), a, t)                  // garis tepi dalam
+        pass(0.73f, 0f, 0xFF0F2250.toInt(), a, t)                  // isi dalam
+
+        // tiang di ujung jari
+        val ex = nrx[0] * (hw + 8f * d)
+        val ey = nry[0] * (hw + 8f * d)
+        line.strokeWidth = 2.4f * d
+        line.color = withAlpha(0xFFBFD3FF.toInt(), a)
+        c.drawLine(cx[0] - ex, cy[0] - ey, cx[0] + ex, cy[0] + ey, line)
+        fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.35f * a); c.drawCircle(hx, hy, 12f * d, fill)
+        fill.color = withAlpha(Color.WHITE, a); c.drawCircle(hx, hy, 3.6f * d, fill)
+
+        // tiga bintang 4 sudut: kecil → sedang → besar menuju tiang, saling bertumpuk
+        for (idx in 0 until 3) {
+            val fi = starU[idx] * (n - 1)
+            val i0 = fi.toInt().coerceIn(0, n - 2)
+            val i1 = i0 + 1
+            val f = fi - i0
+            val sx = cx[i0] + (cx[i1] - cx[i0]) * f
+            val sy = cy[i0] + (cy[i1] - cy[i0]) * f
+            var tx = cx[i1] - cx[i0]
+            var ty = cy[i1] - cy[i0]
+            val l = hypot(tx, ty)
+            if (l < 0.001f) { tx = ux * -1f; ty = uy * -1f } else { tx /= l; ty /= l }
+            val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
+            val at = starAt[idx] * len * pulse
+            val bn = starBn[idx] * hw * pulse * ws[i0]
+            star(sx, sy, tx, ty, at * 1.55f, bn * 1.45f)
+            fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.28f * a); c.drawPath(starPath, fill)
+            star(sx, sy, tx, ty, at * 1.2f, bn * 1.2f)
+            fill.color = withAlpha(0xFFA9C8FF.toInt(), 0.40f * a); c.drawPath(starPath, fill)
+            star(sx, sy, tx, ty, at, bn)
+            fill.color = withAlpha(Color.WHITE, a); c.drawPath(starPath, fill)
+        }
+    }
+
+    /** Bintang 4 sudut berlekuk (kurva kuadrat dengan titik kontrol dekat pusat), sumbu panjang searah (tx, ty). */
+    private fun star(x: Float, y: Float, tx: Float, ty: Float, at: Float, bn: Float) {
+        val nx = -ty
+        val ny = tx
+        val e = 0.07f
+        fun gx(a: Float, b: Float) = x + tx * a + nx * b
+        fun gy(a: Float, b: Float) = y + ty * a + ny * b
+        starPath.rewind()
+        starPath.moveTo(gx(0f, -bn), gy(0f, -bn))
+        starPath.quadTo(gx(e * at, -e * bn), gy(e * at, -e * bn), gx(at, 0f), gy(at, 0f))
+        starPath.quadTo(gx(e * at, e * bn), gy(e * at, e * bn), gx(0f, bn), gy(0f, bn))
+        starPath.quadTo(gx(-e * at, e * bn), gy(-e * at, e * bn), gx(-at, 0f), gy(-at, 0f))
+        starPath.quadTo(gx(-e * at, -e * bn), gy(-e * at, -e * bn), gx(0f, -bn), gy(0f, -bn))
+        starPath.close()
+    }
+
+    /** Percikan api kecil yang lepas dari ujung lidah api, naik sambil memudar. */
+    private fun spawnSparks(sec: Float, a: Float) {
+        if (a < 0.25f) return
+        sparkAcc += sec * 34f
+        while (sparkAcc >= 1f) {
+            sparkAcc -= 1f
+            if (sparks.size >= 90) break
+            val j = (rnd() * k).toInt().coerceIn(0, k - 1)
+            val sp = (20f + rnd() * 50f) * d
+            sparks.add(Spark(
+                tipX[j], tipY[j],
+                tailX * sp + (rnd() - 0.5f) * 50f * d,
+                tailY * sp + (rnd() - 0.5f) * 50f * d - (14f + rnd() * 34f) * d,
+                520f + rnd() * 620f, (0.9f + rnd() * 1.4f) * d
+            ))
+        }
+    }
+
+    private fun drawSparks(c: Canvas, sec: Float) {
+        var i = sparks.size - 1
+        while (i >= 0) {
+            val s = sparks[i]
+            s.age += sec * 1000f
+            if (s.age >= s.life) { sparks.removeAt(i); i--; continue }
+            s.vx *= (1f - 1.2f * sec).coerceAtLeast(0f)
+            s.vy *= (1f - 0.6f * sec).coerceAtLeast(0f)
+            s.x += s.vx * sec; s.y += s.vy * sec
+            val p = s.age / s.life
+            val al = 1f - p
+            val r = s.r * (1f - 0.5f * p)
+            fill.color = withAlpha(0xFF4C7DFF.toInt(), 0.25f * al); c.drawCircle(s.x, s.y, r * 2.8f, fill)
+            fill.color = withAlpha(mix(0xFFFFFFFF.toInt(), 0xFF6FA2FF.toInt(), p), al); c.drawCircle(s.x, s.y, r, fill)
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 44. Tebasan Bilah ─────────────────────────
+
+/**
+ * Tebasan pedang ala anime: garis energi putih-biru yang meruncing, dengan bulan sabit tebasan
+ * yang melesat ke arah gerak jari lalu menipis dan lenyap, ditambah serpihan kecil yang terpental.
+ */
+class SlashTrail(d: Float) : Trail(d) {
+    override val fadeMs = 380L
+
+    private class Slash(
+        var x: Float, var y: Float, val dx: Float, val dy: Float,
+        var speed: Float, val size: Float, val life: Float, val color: Int
+    ) { var age = 0f }
+
+    private class Shard(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val color: Int) { var age = 0f }
+
+    private val slashes = ArrayList<Slash>()
+    private val shards = ArrayList<Shard>()
+    private val path = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val palette = intArrayOf(0xFF4DD0E1.toInt(), 0xFF448AFF.toInt(), 0xFF7C4DFF.toInt(), 0xFF80DEEA.toInt())
+
+    private var lastX = 0f
+    private var lastY = 0f
+    private var sdx = 1f
+    private var sdy = 0f
+    private var acc = 0f
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; acc = 0f; return }
+        val dx = x - lastX
+        val dy = y - lastY
+        val dist = hypot(dx, dy)
+        if (dist < 0.5f * d) return
+        sdx = sdx * 0.6f + dx / dist * 0.4f
+        sdy = sdy * 0.6f + dy / dist * 0.4f
+        val sl = hypot(sdx, sdy)
+        if (sl > 0.001f) { sdx /= sl; sdy /= sl }
+        lastX = x; lastY = y
+        acc += dist
+        if (acc >= 52f * d && slashes.size < 14) {
+            acc = 0f
+            val col = palette[(rnd() * palette.size).toInt().coerceIn(0, palette.size - 1)]
+            slashes.add(Slash(x, y, sdx, sdy, (220f + rnd() * 160f) * d, (15f + rnd() * 13f) * d, 360f + rnd() * 200f, col))
+            val nx = -sdy
+            val ny = sdx
+            for (i in 0 until 3) {
+                if (shards.size >= 40) break
+                val side = if (rnd() < 0.5f) -1f else 1f
+                val sp = (90f + rnd() * 150f) * d
+                shards.add(Shard(
+                    x, y,
+                    (nx * side * 0.8f + sdx * 0.5f) * sp + (rnd() - 0.5f) * 30f * d,
+                    (ny * side * 0.8f + sdy * 0.5f) * sp + (rnd() - 0.5f) * 30f * d,
+                    260f + rnd() * 340f, if (rnd() < 0.5f) Color.WHITE else palette[0]
+                ))
+            }
+        }
+    }
+
+    override fun hasLive() = slashes.isNotEmpty() || shards.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        val sec = dt / 1000f
+
+        // garis energi: tebal di ujung jari, meruncing tajam ke belakang
+        if (a > 0f) {
+            eachRecent(now, 330L) { p, q, k ->
+                line.strokeWidth = (1f + 9f * k) * d
+                line.color = withAlpha(palette[1], 0.22f * k * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+                line.strokeWidth = (0.6f + 3.2f * k) * d
+                line.color = withAlpha(mix(palette[0], Color.WHITE, 0.6f + 0.4f * k), k.pow(0.5f) * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+            }
+        }
+
+        // bulan sabit tebasan
+        var i = slashes.size - 1
+        while (i >= 0) {
+            val s = slashes[i]
+            s.age += dt
+            if (s.age >= s.life) { slashes.removeAt(i); i--; continue }
+            s.x += s.dx * s.speed * sec; s.y += s.dy * s.speed * sec
+            s.speed *= (1f - 3.2f * sec).coerceAtLeast(0f)
+            val p = s.age / s.life
+            val al = (1f - p).pow(0.8f) * (if (p < 0.08f) p / 0.08f else 1f)
+            val sz = s.size * (0.7f + 0.6f * (1f - (1f - p) * (1f - p)))
+            val nx = -s.dy
+            val ny = s.dx
+            // ujung sabit sedikit ke belakang supaya terlihat melesat maju
+            val bx = s.x - s.dx * 0.3f * sz
+            val by = s.y - s.dy * 0.3f * sz
+            val ax = bx + nx * sz; val ay = by + ny * sz
+            val ex = bx - nx * sz; val ey = by - ny * sz
+            val h1 = 1.1f * sz
+            val h2 = sz * (0.4f + 0.6f * p)                 // makin menipis seiring waktu
+            // cahaya luar
+            crescent(ax, ay, ex, ey, bx + s.dx * h1 * 1.3f, by + s.dy * h1 * 1.3f, bx + s.dx * h2 * 0.8f, by + s.dy * h2 * 0.8f)
+            fill.color = withAlpha(s.color, 0.22f * al); c.drawPath(path, fill)
+            // badan berwarna
+            crescent(ax, ay, ex, ey, bx + s.dx * h1, by + s.dy * h1, bx + s.dx * h2, by + s.dy * h2)
+            fill.color = withAlpha(s.color, 0.75f * al); c.drawPath(path, fill)
+            // tepi putih panas
+            val edge = h1 * 0.72f
+            crescent(ax, ay, ex, ey, bx + s.dx * h1, by + s.dy * h1, bx + s.dx * edge, by + s.dy * edge)
+            fill.color = withAlpha(Color.WHITE, 0.95f * al); c.drawPath(path, fill)
+            i--
+        }
+
+        // serpihan
+        var q = shards.size - 1
+        while (q >= 0) {
+            val s = shards[q]
+            s.age += dt
+            if (s.age >= s.life) { shards.removeAt(q); q--; continue }
+            s.vx *= (1f - 3f * sec).coerceAtLeast(0f)
+            s.vy *= (1f - 3f * sec).coerceAtLeast(0f)
+            s.x += s.vx * sec; s.y += s.vy * sec
+            val al = 1f - s.age / s.life
+            line.strokeWidth = 1.5f * d
+            line.color = withAlpha(s.color, al)
+            c.drawLine(s.x, s.y, s.x - s.vx * 0.05f, s.y - s.vy * 0.05f, line)
+            q--
+        }
+
+        // ujung jari: berlian kecil bercahaya
+        val h = head()
+        if (h != null) {
+            fill.color = withAlpha(palette[0], 0.28f); c.drawCircle(h.x, h.y, 10f * d, fill)
+            fill.color = withAlpha(Color.WHITE, 0.95f); c.drawCircle(h.x, h.y, 3.2f * d, fill)
+            line.strokeWidth = 1.2f * d
+            line.color = withAlpha(Color.WHITE, 0.8f)
+            c.drawLine(h.x - 9f * d, h.y, h.x + 9f * d, h.y, line)
+            c.drawLine(h.x, h.y - 9f * d, h.x, h.y + 9f * d, line)
+        }
+    }
+
+    /** Bulan sabit: dua kurva kuadrat dari ujung A ke ujung B, lengkung luar [ox,oy] dan lengkung dalam [ix,iy]. */
+    private fun crescent(ax: Float, ay: Float, bx: Float, by: Float, ox: Float, oy: Float, ix: Float, iy: Float) {
+        path.rewind()
+        path.moveTo(ax, ay)
+        path.quadTo(ox, oy, bx, by)
+        path.quadTo(ix, iy, ax, ay)
+        path.close()
     }
 }
