@@ -14,8 +14,30 @@ android {
         versionCode = 2
         versionName = "1.1"
     }
+    // Tanda tangan tetap dari keystore (env diisi oleh GitHub Actions).
+    // Tanpa ini Gradle memakai debug.keystore acak milik tiap runner,
+    // sehingga setiap build punya tanda tangan berbeda dan gagal menimpa versi terpasang.
+    val ksPath = System.getenv("KEYSTORE_PATH")
+    val ksFile = ksPath?.let { file(it) }
+    val hasKeystore = ksFile != null && ksFile.exists() && ksFile.length() > 0L
+    if (hasKeystore) {
+        signingConfigs {
+            create("ci") {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug {
+            if (hasKeystore) signingConfig = signingConfigs.getByName("ci")
+        }
+        release {
+            isMinifyEnabled = false
+            if (hasKeystore) signingConfig = signingConfigs.getByName("ci")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
