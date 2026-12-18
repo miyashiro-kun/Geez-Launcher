@@ -2,8 +2,11 @@ package com.ian.geezlauncher
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -13,6 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** Empat puluh empat jenis jejak gestur. */
@@ -59,7 +63,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
     ECG("ecg", "Detak Jantung", "Garis monitor jantung hijau dengan lonjakan denyut yang menjalar mengikuti goresan."),
     SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
-    FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, ujungnya berkobar seperti lidah api, dengan tiga bintang 4 sudut besar, sedang, kecil di dekat tiang."),
+    FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, pangkalnya membulat dengan tiga bintang 4 sudut, ujungnya berkobar jadi api bercahaya yang warnanya terus bergeser."),
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
@@ -2945,21 +2949,28 @@ class SerpentTrail(d: Float) : Trail(d) {
 
 /**
  * Bendera biru-malam panjang yang menempel pada "tiang" di ujung jari dan berkibar di belakang goresan.
- * Badan bendera bergelombang, ujungnya pecah jadi lidah api yang berubah bentuk tiap saat,
- * dan di dekat tiang ada tiga bintang 4 sudut (besar, sedang, kecil) yang saling menyatu.
- * Bentuknya mengikuti bendera.xml: isi navy #0D1B3E, garis tepi dalam #304D87, bintang putih.
+ * Pangkal (dekat jari) sedikit membulat, di dekatnya ada tiga bintang 4 sudut (besar, sedang, kecil),
+ * dan ujungnya berubah jadi kobaran api bercahaya: lidah-lidah tipis yang meliuk, bergradasi
+ * indigo → biru → ungu muda → cyan → putih, dengan warna yang terus bergeser.
  */
 class FlagTrail(d: Float) : Trail(d) {
     override val fadeMs = 650L
 
-    private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) { var age = 0f }
+    private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float, val color: Int) { var age = 0f }
 
     private val n = 48                       // jumlah ruas sepanjang bendera
-    private val k = 7                        // jumlah lidah api di ujung
-    private val len = 300f * d                  // 30% lebih panjang dari sebelumnya (230)
+    private val k = 9                        // jumlah lidah api di ujung
+    private val len = 300f * d
     private val hw = 19f * d                 // setengah lebar bendera
-    private val u0 = 0.60f                   // di sini badan mulai terpecah jadi lidah api
+    private val u0 = 0.58f                   // di sini badan mulai terpecah jadi lidah api
     private val tau = 6.2831855f
+
+    /** Pangkal bendera sedikit membulat: lebar mengecil halus ke arah jari. */
+    private val roundEnv = FloatArray(n) { i ->
+        val s = i * len / (n - 1)
+        val r = 16f * d
+        if (s >= r) 1f else { val q = (r - s) / r; max(0.62f, sqrt(1f - q * q)) }
+    }
 
     // rantai fisika (ikut jari) dan hasil setelah dikibarkan
     private val px = FloatArray(n)
@@ -2997,8 +3008,45 @@ class FlagTrail(d: Float) : Trail(d) {
     // Bintang (kecil, sedang, besar) dipatok pada jarak tetap dari tiang dalam dp, jadi tetap di dekat ujung sentuh
     // walau bendera dipanjangkan. Makin dekat tiang makin besar.
     private val starPos = floatArrayOf(101f, 80f, 50f)
-    private val starArm = floatArrayOf(14.7f, 19.6f, 29.4f)      // panjang lengan searah bendera (dp)
-    private val starBn = floatArrayOf(0.36f, 0.50f, 0.78f)       // panjang lengan tegak lurus (× setengah lebar)
+    private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f)      // panjang lengan searah bendera (dp)
+    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f)       // panjang lengan tegak lurus (× setengah lebar)
+
+    // ── gradasi: semua dibuat sekali pada ruang satuan 0..1 (pangkal → ujung), lalu diposisikan tiap frame lewat matriks ──
+    private fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
+    private fun grad(pos: FloatArray, cols: IntArray) = LinearGradient(0f, 0f, 1f, 0f, cols, pos, Shader.TileMode.CLAMP)
+
+    private val glowOuter = grad(
+        floatArrayOf(0f, 0.5f, 0.75f, 1f),
+        intArrayOf(argb(0x66, 0x3F7BFF), argb(0x66, 0x3F7BFF), argb(0xAA, 0x6C8CFF), argb(0xDD, 0x4DD0E1)))
+    private val glowMid = grad(
+        floatArrayOf(0f, 0.5f, 0.75f, 1f),
+        intArrayOf(argb(0xAA, 0x6FA2FF), argb(0xAA, 0x6FA2FF), argb(0xDD, 0x9FB4FF), argb(0xFF, 0x80E8FF)))
+    private val navy = grad(
+        floatArrayOf(0f, 0.55f, 0.80f, 1f),
+        intArrayOf(argb(0xFF, 0x0D1B3E), argb(0xFF, 0x0D1B3E), argb(0xCC, 0x1A237E), argb(0x66, 0x1A237E)))
+    private val ring = grad(
+        floatArrayOf(0f, 0.48f, 0.68f, 1f),
+        intArrayOf(argb(0xFF, 0x304D87), argb(0xFF, 0x304D87), argb(0x00, 0x304D87), argb(0x00, 0x304D87)))
+    private val inner = grad(
+        floatArrayOf(0f, 0.48f, 0.68f, 1f),
+        intArrayOf(argb(0xFF, 0x0F2250), argb(0xFF, 0x0F2250), argb(0x00, 0x0F2250), argb(0x00, 0x0F2250)))
+    // api: indigo → biru → ungu muda → merah muda lembut → cyan → cyan pucat yang menipis di ujung
+    private val flame = grad(
+        floatArrayOf(0f, 0.40f, 0.52f, 0.62f, 0.72f, 0.80f, 0.88f, 1f),
+        intArrayOf(
+            argb(0x00, 0x2A2FCB), argb(0x00, 0x2A2FCB), argb(0xB0, 0x2A2FCB), argb(0xD0, 0x3F5CFF),
+            argb(0xE0, 0x8A66FF), argb(0xF0, 0xE0A8FF), argb(0xF0, 0x4DD0E1), argb(0xB0, 0xB8F6FF)))
+    // inti panas: putih kebiruan yang menyala di tengah kobaran
+    private val hot = grad(
+        floatArrayOf(0f, 0.5f, 0.68f, 0.80f, 0.92f, 1f),
+        intArrayOf(
+            argb(0x00, 0xE1F5FE), argb(0x00, 0xE1F5FE), argb(0xA0, 0xB3E5FC), argb(0xD0, 0xFFFFFF),
+            argb(0x90, 0x80DEEA), argb(0x30, 0x80DEEA)))
+    private val shM = Matrix()
+    private var flagLen = len
+    private var flagDeg = 0f
+
+    private val sparkColors = intArrayOf(0xFF9CE8FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFD1A3FF.toInt(), 0xFF7FA8FF.toInt())
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) {
@@ -3057,6 +3105,14 @@ class FlagTrail(d: Float) : Trail(d) {
         }
     }
 
+    /** Liukan lidah api: dua gelombang yang makin kuat ke arah ujung. */
+    private fun sway(j: Int, u: Float, t: Float): Float {
+        if (u <= u0) return 0f
+        val tt = ((u - u0) / (1f - u0)).coerceIn(0f, 1f)
+        val w = sin(t * 0.011f + j * 1.9f - u * 13f) + 0.5f * sin(t * 0.017f + j * 3.1f - u * 21f)
+        return w * hw * 0.5f * tt.pow(1.3f)
+    }
+
     /** Beri gelombang kibar pada rantai dan hitung panjang tiap lidah api. */
     private fun shape(t: Float) {
         val amp = 0.75f + min(0.8f, speed / 1100f)
@@ -3083,11 +3139,11 @@ class FlagTrail(d: Float) : Trail(d) {
             val v = -1f + (2f * j + 1f) / k
             val bias = 1f - v * v                                      // lidah tengah paling panjang
             val flick = 0.5f + 0.5f * sin(t * 0.0075f + j * 2.3f + sin(t * 0.003f + j) * 1.6f)
-            ends[j] = (u0 + (1f - u0) * (0.48f + 0.52f * (0.4f * bias + 0.6f * flick))).coerceAtMost(1f)
+            val flick2 = 0.5f + 0.5f * sin(t * 0.0123f + j * 1.1f)
+            ends[j] = (u0 + (1f - u0) * (0.35f + 0.65f * (0.35f * bias + 0.45f * flick + 0.20f * flick2))).coerceAtMost(1f)
             val i = (ends[j] * (n - 1)).toInt().coerceIn(0, n - 1)
             val u = i / (n - 1f)
-            val tt = ((u - u0) / (1f - u0)).coerceIn(0f, 1f)
-            val lat = v * hw + sin(t * 0.011f + j * 1.9f - u * 13f) * hw * 0.5f * tt.pow(1.3f)
+            val lat = v * hw + sway(j, u, t)
             tipX[j] = cx[i] + nrx[i] * lat
             tipY[j] = cy[i] + nry[i] * lat
         }
@@ -3095,11 +3151,11 @@ class FlagTrail(d: Float) : Trail(d) {
 
     /**
      * Satu lapis bendera = gabungan [k] pita; tiap pita runcing menjadi lidah api setelah [u0].
-     * [scale] < 1 membuat versi lebih kecil (untuk garis tepi dalam), [grow] > 0 menebalkan (untuk cahaya).
+     * [scale] < 1 membuat versi lebih kecil (untuk garis tepi dalam / inti api), [grow] > 0 menebalkan (untuk cahaya).
      */
     private fun buildPass(scale: Float, grow: Float, t: Float) {
         path.rewind()
-        val startI = if (scale < 1f) ((1f - scale) * 6f).toInt() else 0
+        val startI = if (scale < 1f && scale > 0.7f) ((1f - scale) * 6f).toInt() else 0
         for (j in 0 until k) {
             val v = -1f + (2f * j + 1f) / k
             val endS = u0 + (ends[j] - u0) * scale
@@ -3108,12 +3164,9 @@ class FlagTrail(d: Float) : Trail(d) {
             for (i in startI..last) {
                 val u = i / (n - 1f)
                 val g = if (u <= u0) 1f else 1f - ((u - u0) / (endS - u0)).coerceIn(0f, 1f).pow(0.8f)
-                var lat = v * hw * scale * ws[i]
-                if (u > u0) {
-                    val tt = (u - u0) / (1f - u0)
-                    lat += sin(t * 0.011f + j * 1.9f - u * 13f) * hw * 0.5f * scale * tt.pow(1.3f)
-                }
-                val half = hw / k * 1.35f * scale * g * ws[i] + grow * min(1f, g * 3f)
+                val env = roundEnv[i]
+                val lat = (v * hw * scale * ws[i]) * env + sway(j, u, t) * scale
+                val half = (hw / k * 1.35f * scale * g * ws[i]) * env + grow * min(1f, g * 3f)
                 val mx = cx[i] + nrx[i] * lat
                 val my = cy[i] + nry[i] * lat
                 topX[m] = mx + nrx[i] * half; topY[m] = my + nry[i] * half
@@ -3128,22 +3181,42 @@ class FlagTrail(d: Float) : Trail(d) {
         }
     }
 
-    private fun pass(scale: Float, grow: Float, color: Int, alpha: Float, t: Float) {
+    /** Gambar satu lapis dengan gradasi [sh]; [shift]/[stretch] menggeser dan meregangkan warna sepanjang bendera. */
+    private fun pass(c: Canvas, scale: Float, grow: Float, sh: Shader, alpha: Float, t: Float, shift: Float = 0f, stretch: Float = 1f) {
         buildPass(scale, grow, t)
+        shM.setScale(flagLen * stretch, 1f)
+        shM.postTranslate(shift * flagLen, 0f)
+        shM.postRotate(flagDeg)
+        shM.postTranslate(cx[0], cy[0])
+        sh.setLocalMatrix(shM)
         fill.style = Paint.Style.FILL
-        fill.color = withAlpha(color, alpha)
-        c0.drawPath(path, fill)
+        fill.shader = sh
+        fill.color = withAlpha(Color.WHITE, alpha)
+        c.drawPath(path, fill)
+        fill.shader = null
     }
 
-    private lateinit var c0: Canvas
-
     private fun drawFlag(c: Canvas, t: Float, a: Float) {
-        c0 = c
-        pass(1f, 7f * d, 0xFF3F7BFF.toInt(), 0.20f * a, t)         // cahaya luar
-        pass(1f, 3f * d, 0xFF6FA2FF.toInt(), 0.40f * a, t)         // tepi biru terang
-        pass(1f, 0f, 0xFF0D1B3E.toInt(), a, t)                     // badan navy
-        pass(0.85f, 0f, 0xFF304D87.toInt(), a, t)                  // garis tepi dalam
-        pass(0.73f, 0f, 0xFF0F2250.toInt(), a, t)                  // isi dalam
+        // sumbu gradasi: dari pangkal ke ujung bendera
+        val ddx = cx[n - 1] - cx[0]
+        val ddy = cy[n - 1] - cy[0]
+        flagLen = max(hypot(ddx, ddy), len * 0.55f)
+        flagDeg = if (hypot(ddx, ddy) > 1f) (Math.atan2(ddy.toDouble(), ddx.toDouble()) * 57.29578).toFloat()
+                  else (Math.atan2(-uy.toDouble(), -ux.toDouble()) * 57.29578).toFloat()
+
+        pass(c, 1f, 9f * d, glowOuter, 0.55f * a, t)                       // cahaya luar
+        pass(c, 1f, 3.5f * d, glowMid, 0.75f * a, t)                       // tepi terang
+        pass(c, 1f, 0f, navy, a, t)                                        // badan navy, memudar di bagian api
+        pass(c, 0.85f, 0f, ring, a, t)                                     // garis tepi dalam
+        pass(c, 0.73f, 0f, inner, a, t)                                    // isi dalam
+        // api: warna bergeser dan meregang terus-menerus
+        pass(c, 1f, 0f, flame, 0.95f * a, t, 0.10f * sin(t * 0.0016f), 1f + 0.06f * sin(t * 0.0011f))
+        pass(c, 0.62f, 0f, hot, 0.9f * a, t, -0.08f * sin(t * 0.0021f + 1f), 1f + 0.05f * sin(t * 0.0014f + 2f))
+
+        // cahaya lembut di ujung tiap lidah api
+        for (j in 0 until k) {
+            fill.color = withAlpha(0xFF8FEFFF.toInt(), 0.20f * a); c.drawCircle(tipX[j], tipY[j], 4.5f * d, fill)
+        }
 
         // tiang di ujung jari
         val ex = nrx[0] * (hw + 8f * d)
@@ -3165,7 +3238,7 @@ class FlagTrail(d: Float) : Trail(d) {
             var tx = cx[i1] - cx[i0]
             var ty = cy[i1] - cy[i0]
             val l = hypot(tx, ty)
-            if (l < 0.001f) { tx = ux * -1f; ty = uy * -1f } else { tx /= l; ty /= l }
+            if (l < 0.001f) { tx = -ux; ty = -uy } else { tx /= l; ty /= l }
             val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
             val at = starArm[idx] * d * pulse
             val bn = starBn[idx] * hw * pulse * ws[i0]
@@ -3194,20 +3267,21 @@ class FlagTrail(d: Float) : Trail(d) {
         starPath.close()
     }
 
-    /** Percikan api kecil yang lepas dari ujung lidah api, naik sambil memudar. */
+    /** Percikan api kecil (cyan, putih, ungu muda) yang lepas dari ujung lidah api, naik sambil memudar. */
     private fun spawnSparks(sec: Float, a: Float) {
         if (a < 0.25f) return
-        sparkAcc += sec * 34f
+        sparkAcc += sec * 46f
         while (sparkAcc >= 1f) {
             sparkAcc -= 1f
-            if (sparks.size >= 90) break
+            if (sparks.size >= 120) break
             val j = (rnd() * k).toInt().coerceIn(0, k - 1)
-            val sp = (20f + rnd() * 50f) * d
+            val sp = (20f + rnd() * 55f) * d
             sparks.add(Spark(
                 tipX[j], tipY[j],
                 tailX * sp + (rnd() - 0.5f) * 50f * d,
                 tailY * sp + (rnd() - 0.5f) * 50f * d - (14f + rnd() * 34f) * d,
-                520f + rnd() * 620f, (0.9f + rnd() * 1.4f) * d
+                520f + rnd() * 700f, (0.9f + rnd() * 1.5f) * d,
+                sparkColors[(rnd() * sparkColors.size).toInt().coerceIn(0, sparkColors.size - 1)]
             ))
         }
     }
@@ -3224,8 +3298,8 @@ class FlagTrail(d: Float) : Trail(d) {
             val p = s.age / s.life
             val al = 1f - p
             val r = s.r * (1f - 0.5f * p)
-            fill.color = withAlpha(0xFF4C7DFF.toInt(), 0.25f * al); c.drawCircle(s.x, s.y, r * 2.8f, fill)
-            fill.color = withAlpha(mix(0xFFFFFFFF.toInt(), 0xFF6FA2FF.toInt(), p), al); c.drawCircle(s.x, s.y, r, fill)
+            fill.color = withAlpha(s.color, 0.25f * al); c.drawCircle(s.x, s.y, r * 2.8f, fill)
+            fill.color = withAlpha(mix(0xFFFFFFFF.toInt(), s.color, p), al); c.drawCircle(s.x, s.y, r, fill)
             i--
         }
     }
