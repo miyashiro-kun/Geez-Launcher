@@ -35,14 +35,14 @@ flowchart LR
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131953.jpg" width="200"><br><sub>Layar utama</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131835.jpg" width="200"><br><sub>Daftarkan gestur</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131857.jpg" width="200"><br><sub>Gestur terdaftar</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131953.jpg" width="200"><br><sub>Tampilan 1 </sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131835.jpg" width="200"><br><sub>Tampilan 2</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131857.jpg" width="200"><br><sub>Tampilan 3</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131906.jpg" width="200"><br><sub>Jejak gestur</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_125250.jpg" width="200"><br><sub>Widget</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131953.jpg" width="200"><br><sub>Pengaturan</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131906.jpg" width="200"><br><sub>Tampilan 4</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_125250.jpg" width="200"><br><sub>Tampilan 5</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/miyashiro-kun/Ss-galery-/refs/heads/main/Screenshot_20261218_131953.jpg" width="200"><br><sub>Tampilan 6</sub></td>
   </tr>
 </table>
 </div>
