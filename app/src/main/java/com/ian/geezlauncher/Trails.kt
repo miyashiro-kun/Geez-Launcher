@@ -13,7 +13,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Dua puluh lima jenis jejak gestur. */
+/** Tiga puluh lima jenis jejak gestur. */
 enum class TrailType(val id: String, val title: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -39,7 +39,17 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
     PAW("paw", "Jejak Kaki", "Tapak kaki kucing bergantian kiri-kanan mengikuti arah gerakan."),
     SPLATTER("splatter", "Cipratan Cat", "Bercak cat berwarna cerah lengkap dengan tetesan di sekitarnya."),
     CIRCUIT("circuit", "Sirkuit", "Jalur papan sirkuit bersudut siku dengan titik sambungan bercahaya."),
-    RAIN("rain", "Hujan", "Tetesan hujan jatuh dari titik goresan lalu pecah jadi riak kecil.");
+    RAIN("rain", "Hujan", "Tetesan hujan jatuh dari titik goresan lalu pecah jadi riak kecil."),
+    ICE("ice", "Kristal Es", "Pecahan kristal es biru bening yang berkilau dan melayang pelan."),
+    ORBIT("orbit", "Orbit Planet", "Matahari kecil di ujung jari dengan tiga planet yang mengorbit."),
+    VORTEX("vortex", "Pusaran", "Debu warna yang berputar melingkar dan melebar dari titik goresan."),
+    WATERCOLOR("watercolor", "Cat Air", "Noda cat air pastel yang melebar dan berganti warna."),
+    CHALK("chalk", "Kapur", "Goresan kapur kasar bertekstur dengan serbuk yang berjatuhan."),
+    EQUALIZER("equalizer", "Equalizer", "Batang musik warna-warni yang naik-turun mengikuti irama."),
+    CRACK("crack", "Kaca Retak", "Retakan kaca bercabang yang merambat dari titik sentuh."),
+    RIBBON("ribbon", "Pita Satin", "Pita dua sisi yang memilin saat bergerak."),
+    BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
+    HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam.");
 
     fun create(density: Float): Trail = when (this) {
         SUMI -> SumiTrail(density)
@@ -67,6 +77,16 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
         SPLATTER -> SplatterTrail(density)
         CIRCUIT -> CircuitTrail(density)
         RAIN -> RainTrail(density)
+        ICE -> IceTrail(density)
+        ORBIT -> OrbitTrail(density)
+        VORTEX -> VortexTrail(density)
+        WATERCOLOR -> WatercolorTrail(density)
+        CHALK -> ChalkTrail(density)
+        EQUALIZER -> EqualizerTrail(density)
+        CRACK -> CrackTrail(density)
+        RIBBON -> RibbonTrail(density)
+        BUTTERFLY -> ButterflyTrail(density)
+        HEX -> HexTrail(density)
     }
 
     companion object {
@@ -1531,6 +1551,494 @@ class RainTrail(d: Float) : Trail(d) {
                 line.color = withAlpha(tone, (1f - p) * 0.6f); c.drawOval(rect, line)
             }
             j--
+        }
+    }
+}
+
+/** Angka acak deterministik 0..1 dari dua bilangan (agar tekstur tidak berkedip tiap frame). */
+private fun hash01(a: Long, b: Int): Float {
+    val x = ((a * 73856093L) xor (b * 19349663L)) and 0xFFFFL
+    return x / 65535f
+}
+
+// ───────────────────────── 26. Kristal Es ─────────────────────────
+
+class IceTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Shard(var x: Float, var y: Float, val size: Float, var rot: Float, val rotV: Float,
+                         val vx: Float, val vy: Float, val phase: Float, val life: Float) { var age = 0f }
+    private val shards = ArrayList<Shard>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val kite = Path().apply { moveTo(0f, -1.7f); lineTo(0.55f, -0.1f); lineTo(0f, 1f); lineTo(-0.55f, -0.1f); close() }
+    private val facet = Path().apply { moveTo(0f, -1.7f); lineTo(0f, 1f); moveTo(-0.55f, -0.1f); lineTo(0.55f, -0.1f) }
+
+    private fun spawn(x: Float, y: Float) {
+        if (shards.size >= 70) return
+        shards.add(Shard(x + (rnd() - 0.5f) * 14f * d, y + (rnd() - 0.5f) * 14f * d, (4f + rnd() * 6f) * d,
+            rnd() * 360f, (rnd() - 0.5f) * 80f, (rnd() - 0.5f) * 14f * d, (6f + rnd() * 18f) * d, rnd() * 6.28f, 1300f + rnd() * 1000f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 13f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = shards.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        eachRecent(now, 350L) { p, q, k ->
+            line.strokeWidth = (1f + 2.5f * k) * d; line.color = withAlpha(0xFF81D4FA.toInt(), 0.55f * k)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+        }
+        val sec = dt / 1000f
+        var i = shards.size - 1
+        while (i >= 0) {
+            val s = shards[i]
+            s.age += dt
+            if (s.age >= s.life) { shards.removeAt(i); i--; continue }
+            s.x += s.vx * sec; s.y += s.vy * sec; s.rot += s.rotV * sec
+            val p = s.age / s.life
+            val pop = (s.age / 140f).coerceIn(0f, 1f)
+            val al = if (p > 0.7f) (1f - p) / 0.3f else 1f
+            val glint = (0.5f + 0.5f * sin(s.age * 0.01f + s.phase)).pow(3f)
+            c.save(); c.translate(s.x, s.y); c.rotate(s.rot); c.scale(s.size * pop, s.size * pop)
+            fill.color = withAlpha(0xFF4FC3F7.toInt(), 0.5f * al); c.drawPath(kite, fill)
+            edge.strokeWidth = 1.3f * d / s.size; edge.color = withAlpha(Color.WHITE, 0.9f * al); c.drawPath(kite, edge)
+            edge.strokeWidth = 0.8f * d / s.size; edge.color = withAlpha(Color.WHITE, 0.4f * al); c.drawPath(facet, edge)
+            c.restore()
+            if (glint > 0.6f) {
+                fill.color = withAlpha(Color.WHITE, (glint - 0.6f) * 2.2f * al)
+                c.drawCircle(s.x, s.y, s.size * 0.5f, fill)
+            }
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 27. Orbit Planet ─────────────────────────
+
+class OrbitTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val radii = floatArrayOf(15f, 26f, 38f)
+    private val speeds = floatArrayOf(0.0062f, -0.0043f, 0.0031f)
+    private val sizes = floatArrayOf(3f, 4.2f, 2.6f)
+    private val colors = intArrayOf(0xFF40C4FF.toInt(), 0xFFFF9100.toInt(), 0xFFE040FB.toInt())
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        val pt = strokes.lastOrNull()?.pts?.lastOrNull() ?: return
+        eachRecent(now, 600L) { p, q, k ->
+            line.strokeWidth = 1.2f * d; line.color = withAlpha(ink, 0.3f * k * a)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+        }
+        for (i in 0 until 3) {
+            val r = radii[i] * d
+            line.strokeWidth = 1f * d; line.color = withAlpha(ink, 0.18f * a)
+            c.drawCircle(pt.x, pt.y, r, line)
+            val ang = now * speeds[i] + i * 2.1f
+            val dir = if (speeds[i] > 0f) 1f else -1f
+            for (j in 6 downTo 1) {          // ekor planet
+                val aj = ang - dir * j * 0.13f
+                dot.color = withAlpha(colors[i], 0.55f * (1f - j / 7f) * a)
+                c.drawCircle(pt.x + kotlin.math.cos(aj) * r, pt.y + sin(aj) * r, sizes[i] * d * (1f - j * 0.09f), dot)
+            }
+            dot.color = withAlpha(colors[i], a)
+            c.drawCircle(pt.x + kotlin.math.cos(ang) * r, pt.y + sin(ang) * r, sizes[i] * d, dot)
+        }
+        dot.color = withAlpha(0xFFFFD54F.toInt(), 0.25f * a); c.drawCircle(pt.x, pt.y, 14f * d, dot)
+        dot.color = withAlpha(0xFFFFE082.toInt(), a); c.drawCircle(pt.x, pt.y, 5.5f * d, dot)
+    }
+}
+
+// ───────────────────────── 28. Pusaran ─────────────────────────
+
+class VortexTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Mote(val ox: Float, val oy: Float, val a0: Float, val spin: Float, val rMax: Float, val size: Float, val life: Float) { var age = 0f }
+    private val motes = ArrayList<Mote>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (!first && hypot(x - lastX, y - lastY) < 7f * d) return
+        lastX = x; lastY = y
+        if (motes.size > 230) return
+        for (k in 0 until 2)
+            motes.add(Mote(x, y, rnd() * 6.28f, (if (rnd() < 0.5f) -1f else 1f) * (0.004f + rnd() * 0.005f),
+                (14f + rnd() * 20f) * d, (1.3f + rnd() * 1.8f) * d, 800f + rnd() * 600f))
+    }
+
+    override fun hasLive() = motes.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        var i = motes.size - 1
+        while (i >= 0) {
+            val m = motes[i]
+            m.age += dt
+            if (m.age >= m.life) { motes.removeAt(i); i--; continue }
+            val p = m.age / m.life
+            val r = m.rMax * (p.pow(0.7f))
+            val ang = m.a0 + m.age * m.spin * 3.2f
+            val x = m.ox + kotlin.math.cos(ang) * r
+            val y = m.oy + sin(ang) * r
+            val col = mix(0xFF40C4FF.toInt(), 0xFFE040FB.toInt(), p)
+            dot.color = withAlpha(col, (1f - p) * 0.25f); c.drawCircle(x, y, m.size * 2.6f, dot)
+            dot.color = withAlpha(mix(col, Color.WHITE, 0.4f), (1f - p) * 0.95f); c.drawCircle(x, y, m.size * (1f - 0.4f * p), dot)
+            i--
+        }
+        val h = head()
+        if (h != null) { dot.color = withAlpha(0xFF40C4FF.toInt(), 0.6f); c.drawCircle(h.x, h.y, 4.5f * d, dot) }
+    }
+}
+
+// ───────────────────────── 29. Cat Air ─────────────────────────
+
+class WatercolorTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Blot(val x: Float, val y: Float, val r0: Float, val color: Int, val born: Long)
+    private val blots = ArrayList<Blot>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var hue = 190f
+    private val hsv = floatArrayOf(0f, 0.5f, 1f)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val life = 1900L
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (!first && hypot(x - lastX, y - lastY) < 9f * d) return
+        lastX = x; lastY = y
+        hue = (hue + 5f) % 360f
+        hsv[0] = hue
+        blots.add(Blot(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d, (9f + rnd() * 7f) * d, Color.HSVToColor(hsv), t))
+        if (blots.size > 120) blots.removeAt(0)
+    }
+
+    override fun hasLive() = blots.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        blots.removeAll { now - it.born >= life }
+        for (b in blots) {
+            val p = (now - b.born) / life.toFloat()
+            val r = b.r0 * (1f + 1.3f * (1f - (1f - p) * (1f - p)))   // melebar lalu melambat
+            val al = if (p > 0.6f) (1f - p) / 0.4f else 1f
+            fill.color = withAlpha(b.color, 0.17f * al); c.drawCircle(b.x, b.y, r, fill)
+            ring.strokeWidth = 1.4f * d; ring.color = withAlpha(mix(b.color, Color.BLACK, 0.25f), 0.28f * al)   // tepi pigmen
+            c.drawCircle(b.x, b.y, r, ring)
+        }
+    }
+}
+
+// ───────────────────────── 30. Kapur ─────────────────────────
+
+class ChalkTrail(d: Float) : Trail(d) {
+    override val fadeMs = 400L
+    private class Dust(var x: Float, var y: Float, val vy: Float, val size: Float, val life: Float) { var age = 0f }
+    private val dust = ArrayList<Dust>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (!first && hypot(x - lastX, y - lastY) < 12f * d) return
+        lastX = x; lastY = y
+        if (dust.size < 70) dust.add(Dust(x + (rnd() - 0.5f) * 8f * d, y + 2f * d, (18f + rnd() * 34f) * d, (0.8f + rnd() * 1.2f) * d, 700f + rnd() * 700f))
+    }
+
+    override fun hasLive() = dust.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        val tone = mix(ink, 0xFFF5F5DC.toInt(), 0.35f)
+        if (a > 0f) eachRecent(now, 1800L) { p, q, k ->
+            val dx = q.x - p.x
+            val dy = q.y - p.y
+            val len = hypot(dx, dy)
+            if (len < 0.3f) return@eachRecent
+            val nx = -dy / len
+            val ny = dx / len
+            val al = k.pow(0.6f) * a
+            for (j in 0 until 3) {                    // tiga serat kapur sejajar
+                val off = (hash01(p.t, j) - 0.5f) * 5f * d
+                line.strokeWidth = (1.2f + hash01(q.t, j + 7) * 1.8f) * d
+                line.color = withAlpha(tone, (0.35f + 0.5f * hash01(p.t, j + 3)) * al)
+                c.drawLine(p.x + nx * off, p.y + ny * off, q.x + nx * off, q.y + ny * off, line)
+            }
+            for (j in 0 until 2) {                    // bintik kasar
+                val off = (hash01(q.t, j + 11) - 0.5f) * 9f * d
+                dot.color = withAlpha(tone, 0.6f * al)
+                c.drawCircle(q.x + nx * off, q.y + ny * off, 0.8f * d, dot)
+            }
+        }
+        val sec = dt / 1000f
+        var i = dust.size - 1
+        while (i >= 0) {
+            val s = dust[i]
+            s.age += dt
+            if (s.age >= s.life) { dust.removeAt(i); i--; continue }
+            s.y += s.vy * sec
+            dot.color = withAlpha(tone, (1f - s.age / s.life) * 0.8f); c.drawCircle(s.x, s.y, s.size, dot)
+            i--
+        }
+    }
+}
+
+// ───────────────────────── 31. Equalizer ─────────────────────────
+
+class EqualizerTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Bar(val x: Float, val y: Float, val born: Long, val amp: Float, val phase: Float, val hue: Float)
+    private val bars = ArrayList<Bar>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var n = 0
+    private val hsv = floatArrayOf(0f, 0.8f, 1f)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 4f * d }
+    private val life = 1300L
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (!first && hypot(x - lastX, y - lastY) < 11f * d) return
+        lastX = x; lastY = y
+        bars.add(Bar(x, y, t, (22f + rnd() * 26f) * d, rnd() * 6.28f, (n++ * 14f) % 360f))
+        if (bars.size > 60) bars.removeAt(0)
+    }
+
+    override fun hasLive() = bars.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        bars.removeAll { now - it.born >= life }
+        for (b in bars) {
+            val age = (now - b.born).toFloat()
+            val p = age / life
+            val pop = (age / 120f).coerceIn(0f, 1f)
+            val al = if (p > 0.6f) (1f - p) / 0.4f else 1f
+            val h = b.amp * pop * (0.35f + 0.65f * kotlin.math.abs(sin(age * 0.012f + b.phase)))
+            hsv[0] = b.hue
+            line.color = withAlpha(Color.HSVToColor(hsv), al)
+            c.drawLine(b.x, b.y - h / 2f, b.x, b.y + h / 2f, line)
+        }
+    }
+}
+
+// ───────────────────────── 32. Kaca Retak ─────────────────────────
+
+class CrackTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Crack(val x: Float, val y: Float, val segs: FloatArray, val born: Long)
+    private val cracks = ArrayList<Crack>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dist = 0f
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val life = 1800L
+
+    private fun branch(out: ArrayList<Float>, x0: Float, y0: Float, ang0: Float, len: Float, depth: Int) {
+        var x = x0; var y = y0; var a = ang0
+        val seg = len / 4f
+        for (i in 0 until 4) {
+            a += (rnd() - 0.5f) * 0.9f
+            val nx = x + kotlin.math.cos(a) * seg
+            val ny = y + sin(a) * seg
+            out.add(x); out.add(y); out.add(nx); out.add(ny)
+            if (depth < 2 && rnd() < 0.35f) branch(out, nx, ny, a + (if (rnd() < 0.5f) -1f else 1f) * (0.6f + rnd() * 0.5f), len * 0.6f, depth + 1)
+            x = nx; y = ny
+        }
+    }
+
+    private fun crack(x: Float, y: Float, t: Long) {
+        val out = ArrayList<Float>()
+        val n = 4 + (rnd() * 3).toInt()
+        for (i in 0 until n) branch(out, x, y, (i * 6.2832f / n) + (rnd() - 0.5f) * 0.7f, (14f + rnd() * 16f) * d, 0)
+        cracks.add(Crack(x, y, out.toFloatArray(), t))
+        if (cracks.size > 24) cracks.removeAt(0)
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; dist = 0f; crack(x, y, t); return }
+        dist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
+        if (dist >= 42f * d) { dist = 0f; crack(x, y, t) }
+    }
+
+    override fun hasLive() = cracks.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        cracks.removeAll { now - it.born >= life }
+        val light = androidx.core.graphics.ColorUtils.calculateLuminance(ink) > 0.5
+        val main = if (light) Color.WHITE else Color.BLACK
+        val shadow = if (light) Color.BLACK else Color.WHITE
+        for (cr in cracks) {
+            val age = (now - cr.born).toFloat()
+            val al = if (age > life - 600f) (life - age) / 600f else 1f
+            val total = cr.segs.size / 4
+            val visible = ((age / 220f).coerceIn(0f, 1f) * total).toInt().coerceAtLeast(1)
+            // cincin benturan
+            line.strokeWidth = 1.2f * d; line.color = withAlpha(main, 0.35f * al)
+            c.drawCircle(cr.x, cr.y, 3.5f * d, line)
+            line.strokeWidth = 2.4f * d; line.color = withAlpha(shadow, 0.35f * al)
+            c.save(); c.translate(0.9f * d, 0.9f * d); c.drawLines(cr.segs, 0, visible * 4, line); c.restore()
+            line.strokeWidth = 1.3f * d; line.color = withAlpha(main, 0.95f * al)
+            c.drawLines(cr.segs, 0, visible * 4, line)
+        }
+    }
+}
+
+// ───────────────────────── 33. Pita Satin ─────────────────────────
+
+class RibbonTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val front = 0xFFFF4081.toInt()
+    private val back = 0xFF880E4F.toInt()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        eachRecent(now, 1100L) { p, q, k ->
+            val dx = q.x - p.x
+            val dy = q.y - p.y
+            val len = hypot(dx, dy)
+            if (len < 0.5f) return@eachRecent
+            val nx = -dy / len
+            val ny = dx / len
+            val cp = kotlin.math.cos((p.t % 100000L) * 0.011f)
+            val cq = kotlin.math.cos((q.t % 100000L) * 0.011f)
+            val wmax = (3f + 8f * k) * d
+            val wp = wmax * kotlin.math.abs(cp).coerceAtLeast(0.08f)
+            val wq = wmax * kotlin.math.abs(cq).coerceAtLeast(0.08f)
+            path.reset()
+            path.moveTo(p.x + nx * wp, p.y + ny * wp)
+            path.lineTo(q.x + nx * wq, q.y + ny * wq)
+            path.lineTo(q.x - nx * wq, q.y - ny * wq)
+            path.lineTo(p.x - nx * wp, p.y - ny * wp)
+            path.close()
+            val face = if ((cp + cq) >= 0f) front else back
+            fill.color = withAlpha(mix(face, Color.WHITE, 0.18f * kotlin.math.abs(cp + cq).coerceAtMost(1f)), 0.95f * k.pow(0.5f) * a)
+            c.drawPath(path, fill)
+        }
+    }
+}
+
+// ───────────────────────── 34. Kupu-kupu ─────────────────────────
+
+class ButterflyTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Fly(var x: Float, var y: Float, var heading: Float, val speed: Float, val size: Float,
+                       val wing: Float, val life: Float, val color: Int) { var age = 0f }
+    private val flies = ArrayList<Fly>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dist = 0f
+    private val palette = intArrayOf(0xFFFF80AB.toInt(), 0xFF80D8FF.toInt(), 0xFFFFD180.toInt(), 0xFFB388FF.toInt(), 0xFFA7FFEB.toInt())
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val upper = android.graphics.RectF(0.02f, -1.05f, 1.15f, 0.08f)
+    private val lower = android.graphics.RectF(0.02f, 0.02f, 0.85f, 0.85f)
+
+    private fun spawn(x: Float, y: Float) {
+        if (flies.size >= 20) return
+        flies.add(Fly(x, y, -1.57f + (rnd() - 0.5f) * 2f, (35f + rnd() * 40f) * d, (7f + rnd() * 5f) * d,
+            0.012f + rnd() * 0.006f, 2600f + rnd() * 1400f, palette[(rnd() * palette.size).toInt().coerceAtMost(palette.size - 1)]))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; dist = 0f; spawn(x, y); return }
+        dist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
+        if (dist >= 44f * d) { dist = 0f; spawn(x, y) }
+    }
+
+    override fun hasLive() = flies.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        var i = flies.size - 1
+        while (i >= 0) {
+            val f = flies[i]
+            f.age += dt
+            if (f.age >= f.life) { flies.removeAt(i); i--; continue }
+            f.heading += (rnd() - 0.5f) * 3.2f * sec * 2f - 0.4f * sin(f.heading + 1.57f) * sec   // melenggok, cenderung naik
+            f.x += kotlin.math.cos(f.heading) * f.speed * sec
+            f.y += sin(f.heading) * f.speed * sec
+            val p = f.age / f.life
+            val al = if (p > 0.75f) (1f - p) / 0.25f else 1f
+            val pop = (f.age / 200f).coerceIn(0f, 1f)
+            val flap = 0.2f + 0.8f * kotlin.math.abs(sin(f.age * f.wing))
+            c.save()
+            c.translate(f.x, f.y); c.rotate(Math.toDegrees(f.heading.toDouble()).toFloat() + 90f)
+            c.scale(f.size * pop, f.size * pop)
+            for (side in intArrayOf(-1, 1)) {
+                c.save(); c.scale(side * flap, 1f)
+                fill.color = withAlpha(f.color, 0.9f * al); c.drawOval(upper, fill); c.drawOval(lower, fill)
+                fill.color = withAlpha(Color.WHITE, 0.45f * al); c.drawCircle(0.6f, -0.5f, 0.14f, fill); c.drawCircle(0.45f, 0.45f, 0.1f, fill)
+                c.restore()
+            }
+            body.strokeWidth = 0.16f; body.color = withAlpha(0xFF37474F.toInt(), al)
+            c.drawLine(0f, -0.55f, 0f, 0.75f, body)
+            c.restore()
+            i--
+        }
+        val h = head()
+        if (h != null) { fill.color = withAlpha(Color.WHITE, 0.55f); c.drawCircle(h.x, h.y, 3.5f * d, fill) }
+    }
+}
+
+// ───────────────────────── 35. Sarang Lebah ─────────────────────────
+
+class HexTrail(d: Float) : Trail(d) {
+    override val fadeMs = 250L
+    private class Hex(val cx: Float, val cy: Float, var born: Long, val hue: Float)
+    private val cells = HashMap<Long, Hex>()
+    private val r = 15f * d
+    private val dx = r * 1.7320508f
+    private val dy = r * 1.5f
+    private val hsv = floatArrayOf(0f, 0.7f, 1f)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val path = Path()
+    private val life = 1400L
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        val row = Math.round(y / dy)
+        val odd = (row and 1) == 1
+        val col = Math.round((x - if (odd) dx / 2f else 0f) / dx)
+        val key = row.toLong() * 100000L + col
+        val e = cells[key]
+        if (e != null) e.born = t
+        else {
+            val hue = (180f + (col + row) * 9f).mod(360f)
+            cells[key] = Hex(col * dx + if (odd) dx / 2f else 0f, row * dy, t, hue)
+            if (cells.size > 130) cells.entries.minByOrNull { it.value.born }?.let { cells.remove(it.key) }
+        }
+    }
+
+    override fun hasLive() = cells.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        cells.entries.removeAll { now - it.value.born >= life }
+        for (h in cells.values) {
+            val p = (now - h.born) / life.toFloat()
+            val al = (1f - p) * (1f - p)
+            hsv[0] = h.hue
+            val col = Color.HSVToColor(hsv)
+            path.reset()
+            for (i in 0 until 6) {
+                val ang = Math.toRadians(60.0 * i - 30.0)
+                val px = h.cx + (kotlin.math.cos(ang) * (r - 1.5f * d)).toFloat()
+                val py = h.cy + (sin(ang) * (r - 1.5f * d)).toFloat()
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+            fill.color = withAlpha(col, 0.28f * al); c.drawPath(path, fill)
+            edge.strokeWidth = 1.5f * d; edge.color = withAlpha(mix(col, Color.WHITE, 0.4f), 0.95f * al)
+            c.drawPath(path, edge)
         }
     }
 }

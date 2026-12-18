@@ -53,6 +53,7 @@ class LauncherActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         store = GestureStore(this)
         LogRecorder.init(this)
+        suggestWallpaperSize()
         awm = AppWidgetManager.getInstance(this)
         host = GridHost(this, HOST_ID)
         pendingId = savedInstanceState?.getInt("pending", -1) ?: -1
@@ -127,6 +128,34 @@ class LauncherActivity : AppCompatActivity() {
             layer.trail = store.trailType.create(resources.displayMetrics.density)
         }
         applyWallpaperTheme()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) centerWallpaper()
+    }
+
+    /**
+     * Launcher yang tidak mengatur offset membuat engine wallpaper memakai posisi bawaannya
+     * (pada banyak perangkat: tepi kanan untuk wallpaper lebar). Satu halaman = tengah (0,5).
+     */
+    private fun centerWallpaper() {
+        try {
+            val wm = WallpaperManager.getInstance(this)
+            val token = window.decorView.windowToken ?: return
+            wm.setWallpaperOffsetSteps(1f, 1f)
+            wm.setWallpaperOffsets(token, 0.5f, 0.5f)
+            LogRecorder.d("Wallpaper", "offset diset 0.5/0.5, desired=${wm.desiredMinimumWidth}x${wm.desiredMinimumHeight}")
+        } catch (e: Exception) { LogRecorder.d("Wallpaper", "gagal set offset", e) }
+    }
+
+    /** Minta pemilih wallpaper memotong sebesar satu layar (tanpa area geser ekstra). */
+    private fun suggestWallpaperSize() {
+        try {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealMetrics(dm)
+            WallpaperManager.getInstance(this).suggestDesiredDimensions(dm.widthPixels, dm.heightPixels)
+        } catch (e: Exception) { LogRecorder.d("Wallpaper", "gagal suggestDesiredDimensions", e) }
     }
 
     override fun onStop() {
