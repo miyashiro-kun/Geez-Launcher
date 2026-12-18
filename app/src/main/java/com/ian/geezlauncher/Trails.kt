@@ -2243,7 +2243,8 @@ private object AsteroidShapes {
  * yang berputar pelan lalu menjauh dari jalur.
  */
 class AsteroidTrail(d: Float) : Trail(d) {
-    override val fadeMs = 3400L
+    // Segmen garis dan efek setelah sentuhan meredup cepat, bukan hilang serentak.
+    override val fadeMs = 900L
 
     private class Rock(var x: Float, var y: Float, var vx: Float, var vy: Float, val size: Float,
                        var rot: Float, val rotV: Float, val shape: Int, val life: Float) { var age = 0f }
@@ -2319,6 +2320,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             dirX = 0f; dirY = -1f
             repeat(4) { spawnRock(x, y) }
             repeat(8) { spawnGrain(x, y) }
+            if (rnd() < 0.8f) spawnGrain(x, y) // sekitar +10% partikel awal
             return
         }
         val dx = x - lastX
@@ -2337,6 +2339,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             val px = lastX + dx * f
             val py = lastY + dy * f
             repeat(5) { spawnGrain(px, py) }
+            if (rnd() < 0.5f) spawnGrain(px, py) // sekitar +10% partikel sepanjang goresan
             if (rnd() < 0.28f) spawnRock(px, py)
         }
         lastX = x; lastY = y
@@ -2354,19 +2357,24 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val ice = 0xFFB9E9FF.toInt()
         val globalAlpha = fade(now)
 
-        // Garis utama digambar dari seluruh titik sentuhan, bukan dibatasi window waktu.
-        // Karena itu garis tetap utuh selama jari ditahan dan ikut fade setelah dilepas.
+        // Setiap ruas memudar berdasarkan umur titik akhirnya. Saat jari bergerak,
+        // ruas yang lebih dulu dibuat (mis. di kiri) menghilang lebih dulu; panjang
+        // ekor yang terlihat otomatis mengikuti kecepatan gerakan jari.
+        val lineLifeMs = 900f
         if (globalAlpha > 0f) {
             for (stroke in strokes) {
                 val pts = stroke.pts
                 for (k in 1 until pts.size) {
                     val p = pts[k - 1]
                     val q = pts[k]
+                    val age = (now - q.t).coerceAtLeast(0L).toFloat()
+                    val segmentAlpha = (1f - age / lineLifeMs).coerceIn(0f, 1f) * globalAlpha
+                    if (segmentAlpha <= 0.005f) continue
                     line.strokeWidth = 2.0f * d
-                    line.color = withAlpha(gold, 0.34f * globalAlpha)
+                    line.color = withAlpha(gold, 0.34f * segmentAlpha)
                     c.drawLine(p.x, p.y, q.x, q.y, line)
                     line.strokeWidth = 1.15f * d
-                    line.color = withAlpha(hot, 0.92f * globalAlpha)
+                    line.color = withAlpha(hot, 0.92f * segmentAlpha)
                     c.drawLine(p.x, p.y, q.x, q.y, line)
                 }
             }
