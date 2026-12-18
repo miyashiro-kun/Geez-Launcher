@@ -81,26 +81,33 @@ class RegisteredGesturesActivity : AppCompatActivity() {
         val preview = GesturePreviewView(this, e.strokes)
         body.addView(preview, Ui.lp(-1, 120.dp(this)))
 
-        val head = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        t.addView(Ui.title(this, e.label).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        // 1) pill jumlah goresan, tepat di bawah preview
         val info = I18n.t("rg.strokes", e.strokes.size) +
             (if (e.extra.isNotEmpty()) " · " + I18n.t("rg.samples", e.extra.size + 1) else "")
-        t.addView(Ui.muted(this, info))
+        body.addView(Ui.badge(this, info),
+            LinearLayout.LayoutParams(-2, -2).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = 10.dp(this@RegisteredGesturesActivity) })
+
+        // 2) nama aplikasi
+        body.addView(Ui.title(this, e.label).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }, Ui.lp(-1, -2, l = 4.dp(this), t = 8.dp(this), r = 4.dp(this)))
         // aplikasi sudah dihapus: gestur ini tidak akan bisa membuka apa pun
         if (packageManager.getLaunchIntentForPackage(e.pkg) == null)
-            t.addView(Ui.muted(this, I18n.t("rg.missing")))
-        head.addView(t, Ui.lp(0, -2, 1f))
+            body.addView(Ui.muted(this, I18n.t("rg.missing")).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL },
+                Ui.lp(-1, -2, l = 4.dp(this), r = 4.dp(this)))
+
+        // 3) tombol + dan sampah, di baris sendiri di bawahnya
+        val actions = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER }
         if (e.extra.size < GestureStore.MAX_SAMPLES - 1)
-            head.addView(Ui.iconButton(this, R.drawable.ic_add, I18n.t("rg.add_sample", e.label)) {
+            actions.addView(Ui.iconButton(this, R.drawable.ic_add, I18n.t("rg.add_sample", e.label), tonal = true) {
                 startActivity(Intent(this, RegisterGestureActivity::class.java)
                     .putExtra(RegisterGestureActivity.EXTRA_SAMPLE_ID, e.id)
                     .putExtra(RegisterGestureActivity.EXTRA_LABEL, e.label))
-            })
-        head.addView(Ui.iconButton(this, R.drawable.ic_delete, I18n.t("rg.delete_desc", e.label)) {
+            }, Ui.lp(-2, -2, r = 8.dp(this)))
+        actions.addView(Ui.iconButton(this, R.drawable.ic_delete, I18n.t("rg.delete_desc", e.label), tonal = true) {
             Ui.confirm(this, I18n.t("rg.confirm", e.label), I18n.t("common.delete")) { store.remove(e.id); refresh() }
         })
-        body.addView(head, Ui.lp(-1, -2, l = 8.dp(this), t = 6.dp(this)))
+        body.addView(actions, Ui.lp(-1, -2, t = 8.dp(this)))
         return card
     }
 }
