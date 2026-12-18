@@ -35,6 +35,7 @@ class AppsActivity : AppCompatActivity() {
             val i = packageManager.getLaunchIntentForPackage(item.pkg)
             if (i != null) startActivity(i) else Toast.makeText(this, I18n.t("apps.cant_open"), Toast.LENGTH_SHORT).show()
         }
+        adapter.onLongClick = { item -> showAppMenu(item) }
         val lv = ListView(this).apply {
             divider = ColorDrawable(Color.TRANSPARENT)
             dividerHeight = 8.dp(context)
@@ -59,6 +60,28 @@ class AppsActivity : AppCompatActivity() {
                 subtitle?.text = I18n.t("apps.count", apps.size)
             }
         }.start()
+    }
+
+    /** Menu tahan lama: info aplikasi (dari sana juga bisa dicopot) dan pintasan gestur. */
+    private fun showAppMenu(item: AppItem) {
+        Ui.sheet(this) { col, dismiss ->
+            col.addView(Ui.headline(this, item.label), Ui.lp(-1, -2, b = 16.dp(this)))
+            col.addView(Ui.button(this, I18n.t("apps.info"), Ui.Btn.TONAL, R.drawable.ic_info) {
+                dismiss()
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + item.pkg)))
+                } catch (_: Exception) {
+                    Toast.makeText(this, I18n.t("apps.cant_open"), Toast.LENGTH_SHORT).show()
+                }
+            }, Ui.lp(-1, -2, b = 8.dp(this)))
+            col.addView(Ui.button(this, I18n.t("apps.gesture"), Ui.Btn.FILLED, R.drawable.ic_add) {
+                dismiss()
+                startActivity(Intent(this, RegisterGestureActivity::class.java)
+                    .putExtra(RegisterGestureActivity.EXTRA_PKG, item.pkg)
+                    .putExtra(RegisterGestureActivity.EXTRA_LABEL, item.label))
+            }, Ui.lp(-1, -2))
+        }
     }
 
     /** Teks muted pertama pada header layar. */

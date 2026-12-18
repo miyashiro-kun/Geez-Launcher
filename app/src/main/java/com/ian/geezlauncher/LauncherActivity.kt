@@ -44,6 +44,8 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var edgeFlash: EdgeFlashView
     private lateinit var scrim: ScrimView
     private lateinit var ghost: View
+    /** Sheet yang sedang tampil (menu / widget); ditutup saat tombol Home ditekan lagi. */
+    private var sheet: android.app.Dialog? = null
     /** Landscape: widget disembunyikan, tempat sampah (arc) pindah ke kanan. */
     private var land = false
     private var selId = -1
@@ -107,14 +109,23 @@ class LauncherActivity : AppCompatActivity() {
 
         layer.onLongPress = { deselect(); showMenu() }
         layer.onTap = { deselect() }
+        layer.onDoubleTap = {
+            deselect()
+            startActivity(Intent(this, AppsActivity::class.java))
+        }
         layer.onGesture = { strokes ->
             val hit = GestureRecognizer.match(strokes, store.all(), store.tolerance)
             if (hit == null) {
                 edgeFlash.flash(EdgeLightPrefs.errorColor(this))
             } else {
                 val i = packageManager.getLaunchIntentForPackage(hit.pkg)
-                if (i == null) Toast.makeText(this, I18n.t("launcher.not_found", hit.label), Toast.LENGTH_SHORT).show()
-                else startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (i == null) {
+                    edgeFlash.flash(EdgeLightPrefs.errorColor(this))
+                    Toast.makeText(this, I18n.t("launcher.not_found", hit.label), Toast.LENGTH_SHORT).show()
+                } else {
+                    if (store.hapticOnLaunch) layer.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
         }
     }
@@ -125,6 +136,8 @@ class LauncherActivity : AppCompatActivity() {
         WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
         loadWidgets()
         layer.strokeGapMs = store.strokeGapMs.toLong()
+        layer.doubleTapEnabled = store.doubleTapApps
+        layer.instantStrokes = if (store.instantLaunch) (store.all().maxOfOrNull { it.strokes.size } ?: 0) else 0
         layer.dimEnabled = ScrimPrefs.dim(this)
         layer.dimStrength = ScrimPrefs.dimStrength(this) / 100f
         layer.dimMs = ScrimPrefs.dimMs(this).toLong()
@@ -137,6 +150,14 @@ class LauncherActivity : AppCompatActivity() {
         Updater.autoCheck(this) {
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) UpdateUi.showDialog(this)
         }
+    }
+
+    /** Tombol Home ditekan saat launcher sudah di depan: tutup sheet dan lepas pilihan widget. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        deselect()
+        sheet?.dismiss()
+        sheet = null
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -194,7 +215,7 @@ class LauncherActivity : AppCompatActivity() {
     // ---------- menu tekan-tahan (bottom sheet) ----------
 
     private fun showMenu() {
-        Ui.sheet(this) { col, dismiss ->
+        sheet = Ui.sheet(this) { col, dismiss ->
             col.addView(Ui.headline(this, I18n.t("menu.title")), Ui.lp(-1, -2, b = 20.dp(this)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val tiles = listOfNotNull<View>(
@@ -437,7 +458,7 @@ class LauncherActivity : AppCompatActivity() {
         awm.getAppWidgetInfo(id)?.loadLabel(packageManager)?.toString() ?: I18n.t("widget.fallback_name", id)
 
     private fun showWidgetSheet() {
-        Ui.sheet(this) { col, dismiss ->
+        sheet = Ui.sheet(this) { col, dismiss ->
             col.addView(Ui.headline(this, I18n.t("menu.widget")))
             val ids = widgetIds()
             col.addView(Ui.muted(this,

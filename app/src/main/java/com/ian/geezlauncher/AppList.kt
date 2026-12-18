@@ -31,6 +31,9 @@ class AppAdapter(
     private val onClick: (AppItem) -> Unit
 ) : BaseAdapter() {
 
+    /** Tahan lama pada baris aplikasi (opsional). */
+    var onLongClick: ((AppItem) -> Unit)? = null
+
     private var all: List<AppItem> = emptyList()
     private var shown: List<AppItem> = emptyList()
 
@@ -57,6 +60,7 @@ class AppAdapter(
             setPadding(16.dp(ctx), 10.dp(ctx), 12.dp(ctx), 10.dp(ctx))
             layoutParams = AbsListView.LayoutParams(-1, -2)
             setOnClickListener { onClick(item) }
+            if (onLongClick != null) setOnLongClickListener { onLongClick?.invoke(item); true }
             pressable()
         }
         row.addView(ImageView(ctx).apply { setImageDrawable(item.icon) }, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)))

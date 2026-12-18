@@ -19,6 +19,14 @@ object GestureRecognizer {
     const val PER_STROKE = 48
     const val MAX_STROKES = 6
 
+    /** Panjang minimum total goresan (dp), supaya konsisten di semua kepadatan layar. */
+    const val MIN_LENGTH_DP = 48f
+
+    /** Selisih jarak minimum antara dua aplikasi berbeda; di bawah ini gestur dianggap ambigu. */
+    const val AMBIGUITY_MARGIN = 0.012f
+
+    fun minLength(density: Float): Float = MIN_LENGTH_DP * density
+
     fun pathLength(p: List<PointF>): Float {
         var d = 0f
         for (i in 1 until p.size) d += hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)
@@ -101,16 +109,37 @@ object GestureRecognizer {
         return best
     }
 
-    /** Cari entri paling mirip; null jika tidak ada yang lolos [tolerance]. */
-    fun match(raw: List<List<PointF>>, entries: List<GestureStore.Entry>, tolerance: Float): GestureStore.Entry? {
-        if (entries.isEmpty() || raw.isEmpty()) return null
-        val cand = normalizeStrokes(raw)
-        var best: GestureStore.Entry? = null
-        var bestD = Float.MAX_VALUE
-        for (e in entries) {
-            val d = distanceTolerant(cand, e.strokes)
-            if (d < bestD) { bestD = d; best = e }
+    /** Jarak terkecil ke template utama maupun semua sampel tambahan milik [e]. */
+    fun distanceToEntry(candidate: List<List<PointF>>, e: GestureStore.Entry): Float {
+        var best = distanceTolerant(candidate, e.strokes)
+        for (smp in e.extra) {
+            val d = distanceTolerant(candidate, smp)
+            if (d < best) best = d
         }
-        return if (bestD <= tolerance) best else null
+        return best
+    }
+
+    /** Urutan entri dari yang paling mirip (hanya yang jumlah goresannya sama). */
+    fun rank(raw: List<List<PointF>>, entries: List<GestureStore.Entry>): List<Pair<GestureStore.Entry, Float>> {
+        if (entries.isEmpty() || raw.isEmpty()) return emptyList()
+        val cand = normalizeStrokes(raw)
+        if (cand.isEmpty()) return emptyList()
+        return entries
+            .map { it to distanceToEntry(cand, it) }
+            .filter { it.second < Float.MAX_VALUE }
+            .sortedBy { it.second }
+    }
+
+    /**
+     * Cari entri paling mirip; null jika tidak ada yang lolos [tolerance], atau jika dua aplikasi
+     * berbeda sama-sama lolos dengan selisih terlalu tipis (lebih baik gagal daripada salah buka).
+     */
+    fun match(raw: List<List<PointF>>, entries: List<GestureStore.Entry>, tolerance: Float): GestureStore.Entry? {
+        val r = rank(raw, entries)
+        val best = r.firstOrNull() ?: return null
+        if (best.second > tolerance) return null
+        val rival = r.firstOrNull { it.first.pkg != best.first.pkg }
+        if (rival != null && rival.second <= tolerance && rival.second - best.second < AMBIGUITY_MARGIN) return null
+        return best.first
     }
 }

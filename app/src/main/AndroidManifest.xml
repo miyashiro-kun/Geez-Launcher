@@ -56,5 +56,6 @@
         <activity android:name=".AboutActivity" android:exported="false" />
         <activity android:name=".AppsActivity" android:exported="false" />
         <activity android:name=".RegisterGestureActivity" android:exported="false" />
+        <activity android:name=".GestureTestActivity" android:exported="false" />
     </application>
 </manifest>

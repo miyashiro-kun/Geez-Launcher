@@ -24,7 +24,8 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000
 
-    data class Release(val tag: String, val notes: String, val apkUrl: String, val size: Long)
+    /** [shaUrl]: berkas `.sha256` di release yang sama (opsional); bila ada, unduhan diverifikasi sebelum bisa dipasang. */
+    data class Release(val tag: String, val notes: String, val apkUrl: String, val size: Long, val shaUrl: String? = null)
 
     sealed class State {
         object Idle : State()
@@ -117,16 +118,19 @@ object Updater {
             if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
             val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             val assets = j.optJSONArray("assets")
-            var url: String? = null; var size = 0L
+            var url: String? = null; var size = 0L; var sha: String? = null
             if (assets != null) for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk", true)) {
-                    url = a.optString("browser_download_url"); size = a.optLong("size"); break
+                val name = a.optString("name")
+                if (url == null && name.endsWith(".apk", true)) {
+                    url = a.optString("browser_download_url"); size = a.optLong("size")
+                } else if (sha == null && name.endsWith(".apk.sha256", true)) {
+                    sha = a.optString("browser_download_url").ifEmpty { null }
                 }
             }
             if (url.isNullOrEmpty()) throw IllegalStateException(I18n.t("upd.no_apk"))
             val notes = j.optString("body").replace(Regex("(?m)^#+\\s*"), "").trim().take(600)
-            return Release(j.getString("tag_name"), notes, url, size)
+            return Release(j.getString("tag_name"), notes, url, size, sha)
         } finally { c.disconnect() }
     }
 
@@ -174,6 +178,11 @@ object Updater {
                     }
                 }
                 if (total > 0 && part.length() != total) throw IllegalStateException(I18n.t("upd.incomplete"))
+                // bila rilis menyertakan checksum, unduhan harus cocok sebelum bisa dipasang
+                r.shaUrl?.let { u ->
+                    val want = fetchText(u).trim().split(Regex("\\s+")).firstOrNull().orEmpty().lowercase()
+                    if (want.length != 64 || want != sha256(part)) throw IllegalStateException(I18n.t("upd.hash_bad"))
+                }
                 finalFile.delete()
                 if (!part.renameTo(finalFile)) throw IllegalStateException("rename gagal")
                 post(State.Downloaded(r, finalFile))
@@ -186,6 +195,30 @@ object Updater {
                 post(State.Error(e.message ?: e.javaClass.simpleName, r))
             } finally { c?.disconnect() }
         }.start()
+    }
+
+    private fun fetchText(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15000; c.readTimeout = 15000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "GeezLauncher")
+            if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }
+
+    private fun sha256(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(32 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun cancelDownload() { cancelled = true }

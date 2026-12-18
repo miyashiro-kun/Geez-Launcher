@@ -44,9 +44,9 @@ class SettingsActivity : AppCompatActivity() {
 
         // Pengaturan dibagi 3 tab yang bisa digeser: Gestur · Tampilan · Sistem.
         val tabs = listOf<Pair<String, List<View>>>(
-            I18n.t("tab.gesture") to listOf(trailCard, gestureCard, sensitivityCard(), gapCard()),
+            I18n.t("tab.gesture") to listOf(trailCard, gestureCard, sensitivityCard(), gapCard(), behaviorCard()),
             I18n.t("tab.display") to listOf(gridCard(), dimCard(), scrimCard(), edgeCard()),
-            I18n.t("tab.system") to listOf(languageCard(), logCard(), systemCard(), aboutCard()))
+            I18n.t("tab.system") to listOf(languageCard(), backupCard(), logCard(), systemCard(), aboutCard()))
 
         val land = isLandscape()
         val pages = tabs.map { (_, cards) ->
@@ -147,6 +147,9 @@ class SettingsActivity : AppCompatActivity() {
         b.addView(linkRow(R.drawable.ic_gesture, I18n.t("rg.title"), sub) {
             startActivity(Intent(this, RegisteredGesturesActivity::class.java))
         })
+        b.addView(linkRow(R.drawable.ic_check, I18n.t("test.title"), I18n.t("test.link_sub")) {
+            startActivity(Intent(this, GestureTestActivity::class.java))
+        })
     }
 
     // ───────── slider ─────────
@@ -201,6 +204,55 @@ class SettingsActivity : AppCompatActivity() {
             store.strokeGapMs = v.toInt()
             value.text = gapText(v.toInt())
         })
+        return c
+    }
+
+    // ───────── perilaku gestur ─────────
+
+    private fun behaviorCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, I18n.t("beh.title")))
+        b.addView(Ui.muted(this, I18n.t("beh.desc"))
+            .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
+        b.addView(switchRow(I18n.t("beh.instant"), store.instantLaunch) { store.instantLaunch = it })
+        b.addView(switchRow(I18n.t("beh.double"), store.doubleTapApps) { store.doubleTapApps = it })
+        b.addView(switchRow(I18n.t("beh.haptic"), store.hapticOnLaunch) { store.hapticOnLaunch = it })
+        return c
+    }
+
+    // ───────── cadangan gestur ─────────
+
+    private fun backupCard(): MaterialCardView {
+        val c = Ui.card(this)
+        val b = c.body
+        b.addView(Ui.title(this, I18n.t("bak.title")))
+        b.addView(Ui.muted(this, I18n.t("bak.desc"))
+            .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
+        val row = LinearLayout(this)
+        row.addView(Ui.button(this, I18n.t("bak.export"), Ui.Btn.FILLED) {
+            if (store.all().isEmpty()) {
+                Toast.makeText(this, I18n.t("bak.empty"), Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Geez Launcher gestures")
+                    .putExtra(Intent.EXTRA_TEXT, store.exportJson()), I18n.t("bak.export")))
+            }
+        }, Ui.lp(0, -2, 1f, r = 6.dp(this)))
+        row.addView(Ui.button(this, I18n.t("bak.import"), Ui.Btn.TONAL) {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = cm.primaryClip
+            val text = if (clip != null && clip.itemCount > 0)
+                clip.getItemAt(0).coerceToText(this).toString() else ""
+            val n = store.importJson(text)
+            Toast.makeText(this, when {
+                n < 0 -> I18n.t("bak.invalid")
+                n == 0 -> I18n.t("bak.none_new")
+                else -> I18n.t("bak.imported", n)
+            }, Toast.LENGTH_SHORT).show()
+            refreshGestures()
+        }, Ui.lp(0, -2, 1f, l = 6.dp(this)))
+        b.addView(row, Ui.lp(-1, -2, t = 8.dp(this)))
         return c
     }
 

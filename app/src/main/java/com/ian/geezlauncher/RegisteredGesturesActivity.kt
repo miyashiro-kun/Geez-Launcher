@@ -84,8 +84,19 @@ class RegisteredGesturesActivity : AppCompatActivity() {
         val head = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(Ui.title(this, e.label).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        t.addView(Ui.muted(this, I18n.t("rg.strokes", e.strokes.size)))
+        val info = I18n.t("rg.strokes", e.strokes.size) +
+            (if (e.extra.isNotEmpty()) " · " + I18n.t("rg.samples", e.extra.size + 1) else "")
+        t.addView(Ui.muted(this, info))
+        // aplikasi sudah dihapus: gestur ini tidak akan bisa membuka apa pun
+        if (packageManager.getLaunchIntentForPackage(e.pkg) == null)
+            t.addView(Ui.muted(this, I18n.t("rg.missing")))
         head.addView(t, Ui.lp(0, -2, 1f))
+        if (e.extra.size < GestureStore.MAX_SAMPLES - 1)
+            head.addView(Ui.iconButton(this, R.drawable.ic_add, I18n.t("rg.add_sample", e.label)) {
+                startActivity(Intent(this, RegisterGestureActivity::class.java)
+                    .putExtra(RegisterGestureActivity.EXTRA_SAMPLE_ID, e.id)
+                    .putExtra(RegisterGestureActivity.EXTRA_LABEL, e.label))
+            })
         head.addView(Ui.iconButton(this, R.drawable.ic_delete, I18n.t("rg.delete_desc", e.label)) {
             Ui.confirm(this, I18n.t("rg.confirm", e.label), I18n.t("common.delete")) { store.remove(e.id); refresh() }
         })

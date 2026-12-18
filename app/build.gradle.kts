@@ -11,7 +11,7 @@ android {
         applicationId = "com.ian.geezlauncher"
         minSdk = 27
         targetSdk = 34
-        versionCode = 10300
+        versionCode = 4
         versionName = "1.3"
     }
     // Tanda tangan tetap dari keystore (env diisi oleh GitHub Actions).

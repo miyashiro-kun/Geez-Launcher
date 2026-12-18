@@ -12,7 +12,20 @@ import org.json.JSONObject
 class GestureStore(private val ctx: Context) {
 
     /** [strokes]: gestur multi-goresan yang sudah dinormalisasi (urutan goresan dipertahankan). */
-    data class Entry(val id: String, val pkg: String, val label: String, val strokes: List<List<PointF>>)
+    data class Entry(
+        val id: String,
+        val pkg: String,
+        val label: String,
+        val strokes: List<List<PointF>>,
+        /** Sampel tambahan (jumlah goresan sama) supaya gestur lebih toleran pada titik awal/arah yang berbeda. */
+        val extra: List<List<List<PointF>>> = emptyList()
+    )
+
+    companion object {
+        const val MAX_SAMPLES = 4
+        /** Cache di memori: JSON tidak perlu diurai ulang tiap gestur dicocokkan. */
+        @Volatile private var cache: List<Entry>? = null
+    }
 
     private val sp = ctx.getSharedPreferences("gestures", Context.MODE_PRIVATE)
 
@@ -31,24 +44,64 @@ class GestureStore(private val ctx: Context) {
         get() = sp.getInt("gap", 600)
         set(v) { sp.edit().putInt("gap", v).apply() }
 
+    /** Buka aplikasi langsung setelah goresan terakhir yang mungkin (tanpa menunggu jeda). */
+    var instantLaunch: Boolean
+        get() = sp.getBoolean("instant", true)
+        set(v) { sp.edit().putBoolean("instant", v).apply() }
+
+    /** Ketuk dua kali di layar kosong = daftar semua aplikasi. */
+    var doubleTapApps: Boolean
+        get() = sp.getBoolean("dtap", true)
+        set(v) { sp.edit().putBoolean("dtap", v).apply() }
+
+    /** Getar singkat saat gestur dikenali. */
+    var hapticOnLaunch: Boolean
+        get() = sp.getBoolean("haptic", true)
+        set(v) { sp.edit().putBoolean("haptic", v).apply() }
+
     val tolerance: Float get() = 0.08f + (sensitivity / 100f) * 0.20f
 
     fun all(): List<Entry> {
+        cache?.let { return it }
+        val out = try { parse(JSONArray(sp.getString("list", "[]"))) } catch (_: Exception) { emptyList() }
+        cache = out
+        return out
+    }
+
+    /** Mengurai daftar gestur; entri rusak atau tidak valid dilewati (tidak membuat aplikasi crash). */
+    private fun parse(arr: JSONArray): List<Entry> {
         val out = ArrayList<Entry>()
-        val arr = JSONArray(sp.getString("list", "[]"))
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val strokes = ArrayList<List<PointF>>()
-            if (o.has("strokes")) {
-                val sa = o.getJSONArray("strokes")
-                for (j in 0 until sa.length()) strokes.add(readPoints(sa.getJSONArray(j)))
-            } else {
-                // format lama: satu goresan
-                strokes.addAll(GestureRecognizer.normalizeStrokes(listOf(readPoints(o.getJSONArray("pts")))))
-            }
-            out.add(Entry(o.getString("id"), o.getString("pkg"), o.getString("label"), strokes))
+            try {
+                val o = arr.getJSONObject(i)
+                val strokes: List<List<PointF>> = if (o.has("strokes")) {
+                    readStrokes(o.getJSONArray("strokes"))
+                } else {
+                    // format lama: satu goresan
+                    GestureRecognizer.normalizeStrokes(listOf(readPoints(o.getJSONArray("pts"))))
+                }
+                if (!validStrokes(strokes)) continue
+                val extra = ArrayList<List<List<PointF>>>()
+                val ea = o.optJSONArray("extra")
+                if (ea != null) for (j in 0 until ea.length()) {
+                    val smp = readStrokes(ea.getJSONArray(j))
+                    if (validStrokes(smp) && smp.size == strokes.size) extra.add(smp)
+                }
+                out.add(Entry(o.getString("id"), o.getString("pkg"), o.getString("label"), strokes, extra))
+            } catch (_: Exception) { }
         }
         return out
+    }
+
+    /** Template harus 1..MAX_STROKES goresan, masing-masing tepat PER_STROKE titik (syarat pencocokan). */
+    private fun validStrokes(st: List<List<PointF>>): Boolean =
+        st.isNotEmpty() && st.size <= GestureRecognizer.MAX_STROKES &&
+            st.all { it.size == GestureRecognizer.PER_STROKE }
+
+    private fun readStrokes(sa: JSONArray): List<List<PointF>> {
+        val strokes = ArrayList<List<PointF>>()
+        for (j in 0 until sa.length()) strokes.add(readPoints(sa.getJSONArray(j)))
+        return strokes
     }
 
     private fun readPoints(pa: JSONArray): List<PointF> {
@@ -61,24 +114,71 @@ class GestureStore(private val ctx: Context) {
         return pts
     }
 
-    private fun save(list: List<Entry>) {
+    private fun round4(v: Float): Double = Math.round(v * 10000.0) / 10000.0
+
+    private fun writeStrokes(strokes: List<List<PointF>>): JSONArray {
+        val sa = JSONArray()
+        for (st in strokes) {
+            val pa = JSONArray()
+            for (p in st) { pa.put(round4(p.x)); pa.put(round4(p.y)) }
+            sa.put(pa)
+        }
+        return sa
+    }
+
+    private fun toJson(list: List<Entry>): JSONArray {
         val arr = JSONArray()
         for (e in list) {
-            val sa = JSONArray()
-            for (st in e.strokes) {
-                val pa = JSONArray()
-                for (p in st) { pa.put(p.x.toDouble()); pa.put(p.y.toDouble()) }
-                sa.put(pa)
+            val o = JSONObject().put("id", e.id).put("pkg", e.pkg).put("label", e.label)
+                .put("strokes", writeStrokes(e.strokes))
+            if (e.extra.isNotEmpty()) {
+                val ea = JSONArray()
+                for (smp in e.extra) ea.put(writeStrokes(smp))
+                o.put("extra", ea)
             }
-            arr.put(JSONObject().put("id", e.id).put("pkg", e.pkg).put("label", e.label).put("strokes", sa))
+            arr.put(o)
         }
-        sp.edit().putString("list", arr.toString()).apply()
+        return arr
+    }
+
+    private fun save(list: List<Entry>) {
+        cache = list
+        sp.edit().putString("list", toJson(list).toString()).apply()
+    }
+
+    /** Seluruh gestur sebagai teks JSON (untuk dibagikan / dicadangkan). */
+    fun exportJson(): String = toJson(all()).toString()
+
+    /**
+     * Gabungkan gestur dari teks JSON hasil [exportJson]. Mengembalikan jumlah gestur baru,
+     * atau -1 bila teksnya bukan data gestur yang valid. Gestur dengan id yang sama dilewati.
+     */
+    fun importJson(text: String): Int {
+        val incoming = try { parse(JSONArray(text.trim())) } catch (_: Exception) { return -1 }
+        if (incoming.isEmpty()) return -1
+        val have = all()
+        val ids = have.map { it.id }.toHashSet()
+        val fresh = incoming.filter { ids.add(it.id) }
+        if (fresh.isNotEmpty()) save(have + fresh)
+        return fresh.size
     }
 
     fun add(rawStrokes: List<List<PointF>>, pkg: String, label: String) {
         val norm = GestureRecognizer.normalizeStrokes(rawStrokes)
         val id = System.currentTimeMillis().toString()
         save(all() + Entry(id, pkg, label, norm))
+    }
+
+    /** Tambah sampel gambar untuk gestur [id]. false bila jumlah goresan beda atau sampel sudah penuh. */
+    fun addSample(id: String, rawStrokes: List<List<PointF>>): Boolean {
+        val norm = GestureRecognizer.normalizeStrokes(rawStrokes)
+        val list = all()
+        val e = list.firstOrNull { it.id == id } ?: return false
+        if (norm.isEmpty() || norm.size != e.strokes.size || e.extra.size >= MAX_SAMPLES - 1) return false
+        save(list.map {
+            if (it.id == id) it.copy(extra = it.extra.toMutableList().apply { add(norm) }) else it
+        })
+        return true
     }
 
     fun remove(id: String) {

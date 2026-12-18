@@ -17,6 +17,8 @@ class RegisterGestureActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PKG = "pkg"
         const val EXTRA_LABEL = "label"
+        /** Bila diisi: layar ini menambah sampel ke gestur yang sudah ada, bukan membuat gestur baru. */
+        const val EXTRA_SAMPLE_ID = "sample_id"
     }
 
     private lateinit var store: GestureStore
@@ -25,6 +27,7 @@ class RegisterGestureActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private var presetPkg: String? = null
     private var presetLabel: String? = null
+    private var sampleId: String? = null
     private lateinit var flash: EdgeFlashView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +35,7 @@ class RegisterGestureActivity : AppCompatActivity() {
         store = GestureStore(this)
         presetPkg = intent.getStringExtra(EXTRA_PKG)
         presetLabel = intent.getStringExtra(EXTRA_LABEL)
+        sampleId = intent.getStringExtra(EXTRA_SAMPLE_ID)
 
         val land = isLandscape()
         val col = LinearLayout(this).apply {
@@ -53,7 +57,7 @@ class RegisterGestureActivity : AppCompatActivity() {
             Ui.lp(-2, -2, r = 8.dp(this)))
         row.addView(Ui.iconButton(this, R.drawable.ic_undo, I18n.t("reg.undo"), tonal = true) { canvas.undo() },
             Ui.lp(-2, -2, r = 12.dp(this)))
-        saveBtn = Ui.button(this, if (presetPkg != null) I18n.t("reg.save") else I18n.t("reg.pick"),
+        saveBtn = Ui.button(this, if (presetPkg != null || sampleId != null) I18n.t("reg.save") else I18n.t("reg.pick"),
             Ui.Btn.FILLED, R.drawable.ic_add) { onSave() }
         row.addView(saveBtn, Ui.lp(0, -2, 1f))
         if (land) side.addView(row) else col.addView(row)
@@ -61,8 +65,11 @@ class RegisterGestureActivity : AppCompatActivity() {
         canvas.onChanged = { refreshState() }
         refreshState()
 
-        val sub = if (presetLabel != null) I18n.t("reg.sub_for", presetLabel)
-        else I18n.t("reg.sub")
+        val sub = when {
+            sampleId != null -> I18n.t("reg.sub_sample", presetLabel ?: "")
+            presetLabel != null -> I18n.t("reg.sub_for", presetLabel)
+            else -> I18n.t("reg.sub")
+        }
         flash = EdgeFlashView(this)
         setContentView(android.widget.FrameLayout(this).apply {
             addView(Ui.screen(this@RegisterGestureActivity, I18n.t("reg.title"), sub, col), android.widget.FrameLayout.LayoutParams(-1, -1))
@@ -73,7 +80,7 @@ class RegisterGestureActivity : AppCompatActivity() {
 
     private fun refreshState() {
         val n = canvas.strokes().size
-        val ok = n > 0 && GestureRecognizer.totalLength(canvas.strokes()) > 120f
+        val ok = n > 0 && GestureRecognizer.totalLength(canvas.strokes()) > GestureRecognizer.minLength(resources.displayMetrics.density)
         saveBtn.isEnabled = ok
         status.text = when {
             n == 0 -> I18n.t("reg.none")
@@ -85,12 +92,24 @@ class RegisterGestureActivity : AppCompatActivity() {
     private fun onSave() {
         val stroke = ArrayList(canvas.strokes())
         val norm = GestureRecognizer.normalizeStrokes(stroke)
+        // ambang "terlalu mirip" ikut pengaturan Ketepatan: makin longgar, makin ketat menolak gestur kembar
+        val dup = (store.tolerance * 0.6f).coerceAtLeast(0.10f)
         for (e in store.all()) {
-            if (GestureRecognizer.distanceTolerant(norm, e.strokes) < 0.12f) {
+            if (e.id == sampleId) continue
+            if (GestureRecognizer.distanceToEntry(norm, e) < dup) {
                 flash.flash(EdgeLightPrefs.errorColor(this))
                 Toast.makeText(this, I18n.t("reg.similar", e.label), Toast.LENGTH_LONG).show()
                 return
             }
+        }
+        val sid = sampleId
+        if (sid != null) {
+            if (store.addSample(sid, stroke)) savedAndClose()
+            else {
+                flash.flash(EdgeLightPrefs.errorColor(this))
+                Toast.makeText(this, I18n.t("reg.sample_fail"), Toast.LENGTH_LONG).show()
+            }
+            return
         }
         val pkg = presetPkg
         if (pkg != null) {
