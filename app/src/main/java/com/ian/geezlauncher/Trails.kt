@@ -7,6 +7,7 @@ import android.graphics.Path
 import androidx.core.graphics.ColorUtils
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +15,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Tiga puluh tujuh jenis jejak gestur. */
+/** Empat puluh dua jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -52,7 +53,12 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
     HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam."),
     WATERFLOW("waterflow", "Aliran Air", "Aliran air biru yang melebar di belakang jari, lengkap dengan riak lengkung dan percikan."),
-    ASTEROID("asteroid", "Jalur Asteroid", "Pita butiran emas ala percikan rel kereta antariksa, memudar jadi ungu, dengan asteroid kecil yang berhamburan.");
+    ASTEROID("asteroid", "Jalur Asteroid", "Pita butiran emas ala percikan rel kereta antariksa, memudar jadi ungu, dengan asteroid kecil yang berhamburan."),
+    LAVA("lava", "Lava Cair", "Gumpalan lava pijar yang menetes, mendingin dari kuning ke merah, lalu mengerak jadi batu gelap."),
+    GEAR("gear", "Roda Gigi", "Roda gigi kuningan berbagai ukuran yang berputar saling berlawanan di sepanjang goresan."),
+    NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
+    ECG("ecg", "Detak Jantung", "Garis monitor jantung hijau dengan lonjakan denyut yang menjalar mengikuti goresan."),
+    SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -95,6 +101,11 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
         HEX -> HexTrail(density)
         WATERFLOW -> WaterFlowTrail(density)
         ASTEROID -> AsteroidTrail(density)
+        LAVA -> LavaTrail(density)
+        GEAR -> GearTrail(density)
+        NOTE -> NoteTrail(density)
+        ECG -> EcgTrail(density)
+        SERPENT -> SerpentTrail(density)
     }
 
     companion object {
@@ -2425,6 +2436,466 @@ class AsteroidTrail(d: Float) : Trail(d) {
             fill.color = withAlpha(hot, 0.95f); c.drawCircle(h.x, h.y, 3.6f * d, fill)
             line.strokeWidth = 1.2f * d; line.color = withAlpha(hot, 0.7f)
             c.drawLine(h.x - 16f * d, h.y, h.x + 16f * d, h.y, line)
+        }
+    }
+}
+
+// ───────────────────────── 38. Lava Cair ─────────────────────────
+
+/** Gumpalan lava: lahir kuning pijar, mendingin ke oranye dan merah, lalu mengerak gelap sambil menetes. */
+class LavaTrail(d: Float) : Trail(d) {
+    override val fadeMs = 400L
+    private class Glob(var x: Float, var y: Float, var vx: Float, var vy: Float, val r: Float, val life: Float) { var age = 0f }
+
+    private val globs = ArrayList<Glob>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val yellow = 0xFFFFEB3B.toInt()
+    private val orange = 0xFFFF9800.toInt()
+    private val red = 0xFFD84315.toInt()
+    private val crust = 0xFF4E342E.toInt()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private fun spawn(x: Float, y: Float) {
+        if (globs.size >= 170) return
+        globs.add(Glob(
+            x + (rnd() - 0.5f) * 6f * d, y + (rnd() - 0.5f) * 4f * d,
+            (rnd() - 0.5f) * 40f * d, (rnd() - 0.7f) * 30f * d,
+            (2.4f + rnd() * 3.6f) * d, 700f + rnd() * 900f
+        ))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) {
+            lastX = x; lastY = y
+            for (i in 0 until 3) spawn(x, y)
+            return
+        }
+        val dx = x - lastX
+        val dy = y - lastY
+        val dist = hypot(dx, dy)
+        if (dist < 8f * d) return
+        val steps = min(4, (dist / (8f * d)).toInt()).coerceAtLeast(1)
+        for (i in 1..steps) {
+            val f = i / steps.toFloat()
+            spawn(lastX + dx * f, lastY + dy * f)
+            if (rnd() < 0.5f) spawn(lastX + dx * f, lastY + dy * f)
+        }
+        lastX = x; lastY = y
+    }
+
+    override fun hasLive() = globs.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a > 0f) {
+            // alur lava yang baru digores: sangat panas, cepat mendingin
+            eachRecent(now, 550L) { p, q, k ->
+                val col = mix(0xFF8E2D12.toInt(), 0xFFFFC107.toInt(), k)
+                line.strokeWidth = (2f + 8f * k) * d
+                line.color = withAlpha(col, 0.28f * k * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+                line.strokeWidth = (1f + 4f * k) * d
+                line.color = withAlpha(mix(col, 0xFFFFF59D.toInt(), 0.5f), 0.95f * k.pow(0.6f) * a)
+                c.drawLine(p.x, p.y, q.x, q.y, line)
+            }
+        }
+        val sec = dt / 1000f
+        var i = globs.size - 1
+        while (i >= 0) {
+            val g = globs[i]
+            g.age += dt
+            if (g.age >= g.life) { globs.removeAt(i); i--; continue }
+            g.vy += 140f * d * sec                       // menetes
+            g.vx *= (1f - 0.5f * sec).coerceAtLeast(0f)
+            g.x += g.vx * sec; g.y += g.vy * sec
+            val p = g.age / g.life
+            val heat = (1f - p * 1.2f).coerceIn(0f, 1f)
+            val col = when {
+                heat > 0.66f -> mix(orange, yellow, (heat - 0.66f) / 0.34f)
+                heat > 0.30f -> mix(red, orange, (heat - 0.30f) / 0.36f)
+                else -> mix(crust, red, heat / 0.30f)
+            }
+            val al = if (p > 0.7f) (1f - p) / 0.3f else 1f
+            val r = g.r * (1f - 0.25f * p)
+            fill.color = withAlpha(col, 0.18f * al * heat); c.drawCircle(g.x, g.y, r * 2.6f, fill)
+            fill.color = withAlpha(col, al); c.drawCircle(g.x, g.y, r, fill)
+            if (heat > 0.05f) {                          // inti pijar yang mengecil saat kerak terbentuk
+                fill.color = withAlpha(0xFFFFE082.toInt(), heat * 0.9f * al)
+                c.drawCircle(g.x, g.y, r * (0.25f + 0.3f * heat), fill)
+            }
+            i--
+        }
+        val h = head()
+        if (h != null) {
+            fill.color = withAlpha(orange, 0.35f); c.drawCircle(h.x, h.y, 11f * d, fill)
+            fill.color = withAlpha(0xFFFFF59D.toInt(), 0.95f); c.drawCircle(h.x, h.y, 4f * d, fill)
+        }
+    }
+}
+
+// ───────────────────────── 39. Roda Gigi ─────────────────────────
+
+/** Roda gigi dengan 6 sampai 10 gigi dan lubang tengah (radius satuan ≈ 1). */
+private object GearShapes {
+    val all: List<Path> by lazy { (6..10).map { gear(it) } }
+
+    private fun gear(n: Int): Path {
+        val p = Path()
+        p.fillType = Path.FillType.EVEN_ODD
+        val step = 2.0 * Math.PI / n
+        val offs = doubleArrayOf(-0.30, -0.17, 0.17, 0.30)
+        val rads = floatArrayOf(0.8f, 1f, 1f, 0.8f)
+        var first = true
+        for (i in 0 until n) {
+            for (j in 0 until 4) {
+                val ang = (i + offs[j]) * step
+                val x = (cos(ang) * rads[j]).toFloat()
+                val y = (sin(ang) * rads[j]).toFloat()
+                if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y)
+            }
+        }
+        p.close()
+        p.addCircle(0f, 0f, 0.32f, Path.Direction.CW)
+        return p
+    }
+}
+
+class GearTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+    private class Gear(val x: Float, val y: Float, val size: Float, var rot: Float, val rotV: Float,
+                       val shape: Int, val life: Float, val color: Int) { var age = 0f }
+
+    private val gears = ArrayList<Gear>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dist = 0f
+    private var flip = 1f
+    private val palette = intArrayOf(0xFFD4A017.toInt(), 0xFFCD7F32.toInt(), 0xFFB0BEC5.toInt(), 0xFFFFD54F.toInt())
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private fun spawn(x: Float, y: Float) {
+        if (gears.size >= 45) return
+        flip = -flip                                     // roda gigi bertetangga berputar berlawanan
+        val shapes = GearShapes.all.size
+        gears.add(Gear(
+            x + (rnd() - 0.5f) * 4f * d, y + (rnd() - 0.5f) * 4f * d,
+            (5f + rnd() * 7f) * d, rnd() * 360f, flip * (60f + rnd() * 90f),
+            (rnd() * shapes).toInt().coerceAtMost(shapes - 1), 1300f + rnd() * 800f,
+            palette[(rnd() * palette.size).toInt().coerceAtMost(palette.size - 1)]
+        ))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; dist = 0f; spawn(x, y); return }
+        dist += hypot(x - lastX, y - lastY)
+        lastX = x; lastY = y
+        if (dist >= 24f * d) { dist = 0f; spawn(x, y) }
+    }
+
+    override fun hasLive() = gears.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        // rantai tipis penghubung
+        eachRecent(now, 500L) { p, q, k ->
+            line.strokeWidth = (0.8f + 1.6f * k) * d
+            line.color = withAlpha(0xFFB8860B.toInt(), 0.6f * k)
+            c.drawLine(p.x, p.y, q.x, q.y, line)
+        }
+        val sec = dt / 1000f
+        var i = gears.size - 1
+        while (i >= 0) {
+            val g = gears[i]
+            g.age += dt
+            if (g.age >= g.life) { gears.removeAt(i); i--; continue }
+            g.rot += g.rotV * sec
+            val p = g.age / g.life
+            val u = (g.age / 200f).coerceIn(0f, 1f)
+            val sz = g.size * u * (1f + 0.2f * (1f - u))
+            if (sz < 0.3f) { i--; continue }
+            val al = if (p > 0.7f) (1f - p) / 0.3f else 1f
+            val shape = GearShapes.all[g.shape]
+            c.save()
+            c.translate(g.x, g.y); c.rotate(g.rot); c.scale(sz, sz)
+            fill.color = withAlpha(g.color, 0.95f * al); c.drawPath(shape, fill)
+            edge.strokeWidth = 1.1f * d / sz
+            edge.color = withAlpha(0xFF4E342E.toInt(), 0.85f * al); c.drawPath(shape, edge)
+            c.restore()
+            i--
+        }
+        val h = head()
+        if (h != null) { fill.color = withAlpha(0xFFFFD54F.toInt(), 0.7f); c.drawCircle(h.x, h.y, 3.5f * d, fill) }
+    }
+}
+
+// ───────────────────────── 40. Not Musik ─────────────────────────
+
+class NoteTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+    private class Note(var x: Float, var y: Float, val size: Float, val vy: Float, val sway: Float, val phase: Float,
+                       val tilt: Float, val kind: Int, val life: Float, val color: Int) { var age = 0f }
+
+    private val notes = ArrayList<Note>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private val palette = intArrayOf(0xFFFF80AB.toInt(), 0xFF82B1FF.toInt(), 0xFFB9F6CA.toInt(), 0xFFFFD180.toInt(), 0xFFEA80FC.toInt())
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val headRect = android.graphics.RectF(-0.6f, -0.42f, 0.6f, 0.42f)
+    private val flag = Path().apply { moveTo(0.52f, -2.2f); cubicTo(0.95f, -1.8f, 1.45f, -1.5f, 1.15f, -0.8f) }
+    private val beam = Path().apply {
+        moveTo(0.44f, -2.25f); lineTo(2.3f, -2.0f); lineTo(2.3f, -1.65f); lineTo(0.44f, -1.9f); close()
+    }
+
+    private fun spawn(x: Float, y: Float) {
+        if (notes.size >= 60) return
+        notes.add(Note(
+            x + (rnd() - 0.5f) * 10f * d, y, (5f + rnd() * 4f) * d, -(28f + rnd() * 45f) * d,
+            (8f + rnd() * 14f) * d, rnd() * 6.28f, (rnd() - 0.5f) * 50f,
+            (rnd() * 3).toInt().coerceAtMost(2), 1300f + rnd() * 900f,
+            palette[(rnd() * palette.size).toInt().coerceAtMost(palette.size - 1)]
+        ))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first || hypot(x - lastX, y - lastY) >= 20f * d) { spawn(x, y); lastX = x; lastY = y }
+    }
+
+    override fun hasLive() = notes.isNotEmpty()
+
+    private fun drawHead(c: Canvas, cx: Float, cy: Float) {
+        c.save(); c.translate(cx, cy); c.rotate(-22f); c.drawOval(headRect, fill); c.restore()
+    }
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        // lima garis paranada yang mengikuti goresan
+        val tone = mix(ink, 0xFFB39DDB.toInt(), 0.4f)
+        eachRecent(now, 600L) { p, q, k ->
+            val dx = q.x - p.x
+            val dy = q.y - p.y
+            val len = hypot(dx, dy)
+            if (len < 0.3f) return@eachRecent
+            val nx = -dy / len
+            val ny = dx / len
+            line.strokeWidth = 0.9f * d
+            line.color = withAlpha(tone, 0.55f * k)
+            for (j in -2..2) {
+                val off = j * 2.6f * d
+                c.drawLine(p.x + nx * off, p.y + ny * off, q.x + nx * off, q.y + ny * off, line)
+            }
+        }
+        val sec = dt / 1000f
+        var i = notes.size - 1
+        while (i >= 0) {
+            val n = notes[i]
+            n.age += dt
+            if (n.age >= n.life) { notes.removeAt(i); i--; continue }
+            n.y += n.vy * sec
+            val p = n.age / n.life
+            val x = n.x + sin(n.age * 0.004f + n.phase) * n.sway
+            val grow = (p / 0.15f).coerceIn(0f, 1f)
+            val al = if (p > 0.65f) (1f - p) / 0.35f else 1f
+            val sz = n.size * grow
+            if (sz < 0.3f) { i--; continue }
+            fill.color = withAlpha(n.color, 0.12f * al); c.drawCircle(x, n.y, sz * 1.8f, fill)
+            fill.color = withAlpha(n.color, al)
+            line.color = withAlpha(n.color, al)
+            line.strokeWidth = 0.17f
+            c.save()
+            c.translate(x, n.y); c.rotate(n.tilt); c.scale(sz, sz)
+            drawHead(c, 0f, 0f)
+            c.drawLine(0.52f, -0.1f, 0.52f, -2.2f, line)
+            when (n.kind) {
+                0 -> c.drawPath(flag, line)
+                1 -> {
+                    drawHead(c, 1.7f, 0.3f)
+                    c.drawLine(2.22f, 0.2f, 2.22f, -2.0f, line)
+                    c.drawPath(beam, fill)
+                }
+            }
+            c.restore()
+            i--
+        }
+        val h = head()
+        if (h != null) { fill.color = withAlpha(tone, 0.8f); c.drawCircle(h.x, h.y, 3.5f * d, fill) }
+    }
+}
+
+// ───────────────────────── 41. Detak Jantung ─────────────────────────
+
+/**
+ * Goresan jadi garis monitor jantung (EKG): jalur disampel tiap 1,5dp lalu digeser tegak lurus oleh
+ * gelombang P-QRS-T. Fasenya mengikuti panjang goresan dari titik awal, jadi lonjakan menempel di
+ * garis dan tidak bergeser-geser saat jari bergerak.
+ */
+class EcgTrail(d: Float) : Trail(d) {
+    override val fadeMs = 400L
+    private val window = 1300L
+    private val step = 1.5f * d
+    private val period = 84f * d
+    private val amp = 20f * d
+    private var cum = FloatArray(1024)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun g(u: Float, m: Float, w: Float): Float {
+        val z = (u - m) / w
+        return exp(-0.5f * z * z)
+    }
+
+    /** Bentuk satu denyut: gelombang P kecil, Q turun, R lonjakan, S turun, lalu gelombang T. */
+    private fun wave(s: Float): Float {
+        val u = (s % period) / period
+        return 0.16f * g(u, 0.20f, 0.035f) - 0.20f * g(u, 0.355f, 0.014f) + 1f * g(u, 0.39f, 0.018f) -
+            0.32f * g(u, 0.425f, 0.017f) + 0.26f * g(u, 0.64f, 0.06f)
+    }
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        val onDark = ColorUtils.calculateLuminance(ink) > 0.5
+        val green = if (onDark) 0xFF00E676.toInt() else 0xFF00A152.toInt()
+        for (s in strokes) {
+            val p = s.pts
+            val n = p.size
+            if (n < 2) continue
+            if (cum.size < n) cum = cum.copyOf(max(n, cum.size * 2))
+            cum[0] = 0f
+            for (i in 1 until n) cum[i] = cum[i - 1] + hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)
+            var first = -1
+            for (i in 0 until n) if (now - p[i].t < window) { first = i; break }
+            if (first < 0) continue
+            var nextS = ceil(cum[first] / step) * step
+            var px = 0f
+            var py = 0f
+            var have = false
+            for (i in max(first + 1, 1) until n) {
+                val a0 = p[i - 1]
+                val b0 = p[i]
+                val segLen = cum[i] - cum[i - 1]
+                if (segLen < 0.01f) continue
+                val nx = -(b0.y - a0.y) / segLen
+                val ny = (b0.x - a0.x) / segLen
+                while (nextS <= cum[i]) {
+                    val t = ((nextS - cum[i - 1]) / segLen).coerceIn(0f, 1f)
+                    val tm = a0.t + ((b0.t - a0.t) * t).toLong()
+                    val k = (1f - (now - tm) / window.toFloat()).coerceIn(0f, 1f)
+                    val w = wave(nextS) * (0.55f + 0.45f * k)
+                    val x = a0.x + (b0.x - a0.x) * t + nx * w * amp
+                    val y = a0.y + (b0.y - a0.y) * t + ny * w * amp
+                    if (have && k > 0f) {
+                        val col = mix(green, ink, kotlin.math.abs(w) * 0.55f)   // puncak lonjakan lebih terang
+                        line.strokeWidth = 6f * d
+                        line.color = withAlpha(green, 0.16f * k * a)
+                        c.drawLine(px, py, x, y, line)
+                        line.strokeWidth = 2f * d
+                        line.color = withAlpha(col, 0.95f * k.pow(0.5f) * a)
+                        c.drawLine(px, py, x, y, line)
+                    }
+                    px = x; py = y; have = true
+                    nextS += step
+                }
+            }
+        }
+        val h = head()
+        if (h != null) {
+            val pulse = 0.6f + 0.4f * sin(now * 0.012f)
+            dot.color = withAlpha(green, 0.25f * pulse); c.drawCircle(h.x, h.y, 11f * d, dot)
+            dot.color = withAlpha(green, 0.95f); c.drawCircle(h.x, h.y, 3.6f * d, dot)
+        }
+    }
+}
+
+// ───────────────────────── 42. Ular Sisik ─────────────────────────
+
+/** Ular bersisik: badan dari lingkaran-lingkaran di sepanjang goresan terakhir, mengecil ke ekor. */
+class SerpentTrail(d: Float) : Trail(d) {
+    override val fadeMs = 450L
+    private val maxSeg = 56
+    private val spacing = 6.5f * d
+    private val bx = FloatArray(maxSeg)
+    private val by = FloatArray(maxSeg)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dark = 0xFF1B5E20.toInt()
+    private val light = 0xFF9CCC65.toInt()
+    private val outline = 0xFF0D2B10.toInt()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        if (a <= 0f) return
+        for (s in strokes) {
+            val p = s.pts
+            if (p.size < 2) continue
+            // telusuri goresan dari ujung ke belakang, ambil satu titik tiap [spacing]
+            var cx = p[p.size - 1].x
+            var cy = p[p.size - 1].y
+            bx[0] = cx; by[0] = cy
+            var m = 1
+            var need = spacing
+            var i = p.size - 2
+            while (i >= 0 && m < maxSeg) {
+                val tx = p[i].x
+                val ty = p[i].y
+                var dd = hypot(tx - cx, ty - cy)
+                while (dd >= need && m < maxSeg) {
+                    val f = need / dd
+                    cx += (tx - cx) * f; cy += (ty - cy) * f
+                    bx[m] = cx; by[m] = cy; m++
+                    need = spacing
+                    dd = hypot(tx - cx, ty - cy)
+                }
+                need -= dd
+                cx = tx; cy = ty
+                i--
+            }
+            // gambar dari ekor ke kepala; garis tepi tiap ruas memberi kesan sisik
+            for (idx in m - 1 downTo 0) {
+                val t = if (m > 1) idx / (m - 1f) else 0f
+                var r = (0.9f + 4.6f * (1f - t.pow(1.5f))) * d
+                if (idx == 0) r *= 1.15f
+                fill.color = withAlpha(outline, a); c.drawCircle(bx[idx], by[idx], r + 1.1f * d, fill)
+                val band = 0.5f + 0.5f * sin(idx * 0.85f)
+                fill.color = withAlpha(mix(dark, light, 0.35f + 0.5f * band), a)
+                c.drawCircle(bx[idx], by[idx], r, fill)
+                if (idx % 4 == 0 && idx > 0) {                // corak belah ketupat di punggung
+                    fill.color = withAlpha(dark, 0.8f * a); c.drawCircle(bx[idx], by[idx], r * 0.45f, fill)
+                }
+            }
+            if (m < 3) continue
+            // arah kepala
+            var dx = bx[0] - bx[2]
+            var dy = by[0] - by[2]
+            val dl = hypot(dx, dy)
+            if (dl < 0.01f) continue
+            dx /= dl; dy /= dl
+            val nx = -dy
+            val ny = dx
+            val hr = 5.5f * d * 1.15f
+            // lidah bercabang yang menjulur keluar-masuk
+            val flick = sin(now * 0.018f)
+            if (flick > 0f) {
+                val tl = hr + (3f + 6f * flick) * d
+                val tx = bx[0] + dx * tl
+                val ty = by[0] + dy * tl
+                line.strokeWidth = 1.4f * d; line.color = withAlpha(0xFFE53935.toInt(), a)
+                c.drawLine(bx[0] + dx * hr, by[0] + dy * hr, tx, ty, line)
+                val c5 = 0.8776f
+                val s5 = 0.4794f
+                val fl = 3.5f * d
+                c.drawLine(tx, ty, tx + (dx * c5 - dy * s5) * fl, ty + (dx * s5 + dy * c5) * fl, line)
+                c.drawLine(tx, ty, tx + (dx * c5 + dy * s5) * fl, ty + (-dx * s5 + dy * c5) * fl, line)
+            }
+            // mata
+            for (side in intArrayOf(-1, 1)) {
+                val ex = bx[0] + dx * hr * 0.25f + nx * hr * 0.55f * side
+                val ey = by[0] + dy * hr * 0.25f + ny * hr * 0.55f * side
+                fill.color = withAlpha(0xFFFFEB3B.toInt(), a); c.drawCircle(ex, ey, hr * 0.28f, fill)
+                fill.color = withAlpha(Color.BLACK, a); c.drawCircle(ex, ey, hr * 0.13f, fill)
+            }
         }
     }
 }
