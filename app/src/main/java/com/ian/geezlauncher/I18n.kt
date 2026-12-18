@@ -196,7 +196,7 @@ object I18n {
         "tt.butterfly" to r("Kupu-kupu", "Kupu-kupu", "蝶", "Chō", "Butterflies"),
         "tt.hex" to r("Sarang Lebah", "Sarang Tawon", "ハニカム", "Hanikamu", "Honeycomb"),
         "tt.waterflow" to r("Aliran Air", "Aliran Banyu", "水の流れ", "Mizu no nagare", "Water Flow"),
-        "tt.asteroid" to r("Jalur Asteroid", "Dalan Asteroid", "小惑星レール", "Shōwakusei rēru", "Asteroid Rail"),
+        "tt.asteroid" to r("Astral Express Trail", "Astral Express Trail", "Astral Express Trail", "Astral Express Trail", "Astral Express Trail"),
         "tt.lava" to r("Lava Cair", "Lahar Cair", "溶岩", "Yōgan", "Molten Lava"),
         "tt.gear" to r("Roda Gigi", "Rodha Gigi", "歯車", "Haguruma", "Gears"),
         "tt.note" to r("Not Musik", "Not Musik", "音符", "Onpu", "Music Notes"),

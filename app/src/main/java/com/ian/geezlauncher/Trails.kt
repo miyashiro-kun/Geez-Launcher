@@ -53,7 +53,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
     HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam."),
     WATERFLOW("waterflow", "Aliran Air", "Aliran air biru yang melebar di belakang jari, lengkap dengan riak lengkung dan percikan."),
-    ASTEROID("asteroid", "Jalur Asteroid", "Pita butiran emas ala percikan rel kereta antariksa, memudar jadi ungu, dengan asteroid kecil yang berhamburan."),
+    ASTEROID("asteroid", "Astral Express Trail", "Pita butiran emas ala percikan rel kereta antariksa, memudar jadi ungu, dengan asteroid kecil yang berhamburan."),
     LAVA("lava", "Lava Cair", "Gumpalan lava pijar yang menetes, mendingin dari kuning ke merah, lalu mengerak jadi batu gelap."),
     GEAR("gear", "Roda Gigi", "Roda gigi kuningan berbagai ukuran yang berputar saling berlawanan di sepanjang goresan."),
     NOTE("note", "Not Musik", "Not balok warna-warni melayang naik di atas lima garis paranada yang mengikuti jarimu."),
@@ -2215,7 +2215,7 @@ class WaterFlowTrail(d: Float) : Trail(d) {
     }
 }
 
-// ───────────────────────── 37. Jalur Asteroid ─────────────────────────
+// ───────────────────────── 37. Astral Express Trail ─────────────────────────
 
 /** Bentuk batu asteroid kecil: poligon tak beraturan, radius satuan ≈ 1. Dibuat sekali dengan seed tetap. */
 private object AsteroidShapes {

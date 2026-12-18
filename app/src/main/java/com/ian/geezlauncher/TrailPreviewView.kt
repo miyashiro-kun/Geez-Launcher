@@ -1,8 +1,13 @@
 package com.ian.geezlauncher
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -31,6 +36,24 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         color = withAlpha(Ui.onSurfaceVariant(ctx), 0.75f); textSize = 12f * d
     }
 
+    // Latar bergambar untuk jejak tertentu (Astral Express Trail), diredupkan 5%.
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dimPaint = Paint().apply { color = Color.argb(13, 0, 0, 0) }   // 13/255 ≈ 5%
+    private val srcRect = Rect()
+    private val dstRect = RectF()
+
+    private companion object {
+        var cachedBg: Bitmap? = null
+    }
+
+    private fun bgImage(): Bitmap? {
+        if (type != TrailType.ASTEROID) return null
+        if (cachedBg == null) {
+            cachedBg = try { BitmapFactory.decodeResource(resources, R.drawable.astral_express_bg) } catch (_: Throwable) { null }
+        }
+        return cachedBg
+    }
+
     init {
         background = Ui.shape(Ui.containerHighest(ctx), 24f * d)
         outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -38,7 +61,11 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         applyInk()
     }
 
-    private fun applyInk() { trail.ink = Ui.onSurface(context) }
+    private fun applyInk() {
+        val onImage = type == TrailType.ASTEROID          // latar gambar selalu gelap
+        trail.ink = if (onImage) Color.WHITE else Ui.onSurface(context)
+        hint.color = if (onImage) withAlpha(Color.WHITE, 0.85f) else withAlpha(Ui.onSurfaceVariant(context), 0.75f)
+    }
 
     fun setTrailType(t: TrailType) {
         type = t
@@ -119,6 +146,23 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         stepDemo(now)
+        val bg = bgImage()
+        if (bg != null && width > 0 && height > 0) {
+            // center-crop: gambar memenuhi kotak tanpa gepeng
+            val bw = bg.width.toFloat()
+            val bh = bg.height.toFloat()
+            val va = width.toFloat() / height
+            if (bw / bh > va) {
+                val sw = bh * va
+                srcRect.set(((bw - sw) / 2f).toInt(), 0, ((bw + sw) / 2f).toInt(), bg.height)
+            } else {
+                val sh = bw / va
+                srcRect.set(0, ((bh - sh) / 2f).toInt(), bg.width, ((bh + sh) / 2f).toInt())
+            }
+            dstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawBitmap(bg, srcRect, dstRect, imagePaint)
+            canvas.drawRect(dstRect, dimPaint)
+        }
         if (interactive) canvas.drawText(I18n.t("trail.try"), 16f * d, height - 14f * d, hint)
         trail.draw(canvas, now)
         postInvalidateOnAnimation()
