@@ -43,16 +43,28 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     private val dstRect = RectF()
 
     private companion object {
-        var cachedBg: Bitmap? = null
+        var astralBg: Bitmap? = null
+        var sunbringerBg: Bitmap? = null
     }
 
+    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG
+
+    /** Astral Express memakai gambar Astral Express, Sunbringer Flags memakai gambar Sunbringer. */
     private fun bgImage(): Bitmap? {
-        if (type != TrailType.ASTEROID) return null
-        if (cachedBg == null) {
-            cachedBg = try { BitmapFactory.decodeResource(resources, R.drawable.astral_express_bg) } catch (_: Throwable) { null }
+        return when (type) {
+            TrailType.ASTEROID -> {
+                if (astralBg == null) astralBg = load(R.drawable.astral_express_bg)
+                astralBg
+            }
+            TrailType.FLAG -> {
+                if (sunbringerBg == null) sunbringerBg = load(R.drawable.sunbringer_bg)
+                sunbringerBg
+            }
+            else -> null
         }
-        return cachedBg
     }
+
+    private fun load(id: Int): Bitmap? = try { BitmapFactory.decodeResource(resources, id) } catch (_: Throwable) { null }
 
     init {
         background = Ui.shape(Ui.containerHighest(ctx), 24f * d)
@@ -62,7 +74,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     }
 
     private fun applyInk() {
-        val onImage = type == TrailType.ASTEROID          // latar gambar selalu gelap
+        val onImage = hasImageBg()          // latar gambar selalu gelap
         trail.ink = if (onImage) Color.WHITE else Ui.onSurface(context)
         hint.color = if (onImage) withAlpha(Color.WHITE, 0.85f) else withAlpha(Ui.onSurfaceVariant(context), 0.75f)
     }
