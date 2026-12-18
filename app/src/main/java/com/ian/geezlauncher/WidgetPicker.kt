@@ -33,8 +33,8 @@ object WidgetPicker {
         var shown = all
 
         Ui.sheet(act) { col, dismiss ->
-            col.addView(Ui.headline(act, "Pilih widget"))
-            val search = Ui.search(act, "Cari widget")
+            col.addView(Ui.headline(act, I18n.t("wp.title")))
+            val search = Ui.search(act, I18n.t("wp.search"))
             col.addView(search.layout, Ui.lp(-1, -2, t = 14.dp(act), b = 12.dp(act)))
             val adapter = object : BaseAdapter() {
                 override fun getCount() = shown.size

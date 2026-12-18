@@ -43,11 +43,11 @@ class RegisterGestureActivity : AppCompatActivity() {
         col.addView(status)
 
         val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        row.addView(Ui.iconButton(this, R.drawable.ic_refresh, "Ulangi dari awal", tonal = true) { canvas.clear() },
+        row.addView(Ui.iconButton(this, R.drawable.ic_refresh, I18n.t("reg.reset"), tonal = true) { canvas.clear() },
             Ui.lp(-2, -2, r = 8.dp(this)))
-        row.addView(Ui.iconButton(this, R.drawable.ic_undo, "Urungkan goresan terakhir", tonal = true) { canvas.undo() },
+        row.addView(Ui.iconButton(this, R.drawable.ic_undo, I18n.t("reg.undo"), tonal = true) { canvas.undo() },
             Ui.lp(-2, -2, r = 12.dp(this)))
-        saveBtn = Ui.button(this, if (presetPkg != null) "Simpan gestur" else "Pilih aplikasi",
+        saveBtn = Ui.button(this, if (presetPkg != null) I18n.t("reg.save") else I18n.t("reg.pick"),
             Ui.Btn.FILLED, R.drawable.ic_add) { onSave() }
         row.addView(saveBtn, Ui.lp(0, -2, 1f))
         col.addView(row)
@@ -55,11 +55,11 @@ class RegisterGestureActivity : AppCompatActivity() {
         canvas.onChanged = { refreshState() }
         refreshState()
 
-        val sub = if (presetLabel != null) "Untuk $presetLabel · boleh beberapa goresan"
-        else "Boleh beberapa goresan, mis. G lalu T"
+        val sub = if (presetLabel != null) I18n.t("reg.sub_for", presetLabel)
+        else I18n.t("reg.sub")
         flash = EdgeFlashView(this)
         setContentView(android.widget.FrameLayout(this).apply {
-            addView(Ui.screen(this@RegisterGestureActivity, "Daftarkan gestur", sub, col), android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(Ui.screen(this@RegisterGestureActivity, I18n.t("reg.title"), sub, col), android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(flash, android.widget.FrameLayout.LayoutParams(-1, -1))
         })
         Ui.stagger(listOf(canvas, status, row), 80L)
@@ -70,9 +70,9 @@ class RegisterGestureActivity : AppCompatActivity() {
         val ok = n > 0 && GestureRecognizer.totalLength(canvas.strokes()) > 120f
         saveBtn.isEnabled = ok
         status.text = when {
-            n == 0 -> "Belum ada goresan"
-            !ok -> "$n goresan · terlalu pendek, gambar lebih besar"
-            else -> "$n goresan · jumlah dan urutan goresan harus sama saat dipakai"
+            n == 0 -> I18n.t("reg.none")
+            !ok -> I18n.t("reg.short", n)
+            else -> I18n.t("reg.ok", n)
         }
     }
 
@@ -82,7 +82,7 @@ class RegisterGestureActivity : AppCompatActivity() {
         for (e in store.all()) {
             if (GestureRecognizer.distanceTolerant(norm, e.strokes) < 0.12f) {
                 flash.flash(EdgeLightPrefs.errorColor(this))
-                Toast.makeText(this, "Terlalu mirip dengan gestur untuk ${e.label}. Gambar yang berbeda.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, I18n.t("reg.similar", e.label), Toast.LENGTH_LONG).show()
                 return
             }
         }
@@ -103,7 +103,7 @@ class RegisterGestureActivity : AppCompatActivity() {
 
     private fun pickApp(stroke: List<List<android.graphics.PointF>>) {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.headline(this, "Pilih aplikasi"))
+            col.addView(Ui.headline(this, I18n.t("reg.pick")))
             val search = Ui.search(this)
             col.addView(search.layout, Ui.lp(-1, -2, t = 14.dp(this), b = 12.dp(this)))
             val adapter = AppAdapter(this, null) { item ->

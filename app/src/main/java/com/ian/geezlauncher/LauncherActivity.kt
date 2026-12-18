@@ -108,7 +108,7 @@ class LauncherActivity : AppCompatActivity() {
                 edgeFlash.flash(EdgeLightPrefs.errorColor(this))
             } else {
                 val i = packageManager.getLaunchIntentForPackage(hit.pkg)
-                if (i == null) Toast.makeText(this, "${hit.label} tidak ditemukan", Toast.LENGTH_SHORT).show()
+                if (i == null) Toast.makeText(this, I18n.t("launcher.not_found", hit.label), Toast.LENGTH_SHORT).show()
                 else startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
@@ -184,12 +184,12 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun showMenu() {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.headline(this, "Menu"), Ui.lp(-1, -2, b = 20.dp(this)))
+            col.addView(Ui.headline(this, I18n.t("menu.title")), Ui.lp(-1, -2, b = 20.dp(this)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val tiles = listOf<View>(
-                Ui.tile(this, R.drawable.ic_wallpaper, "Wallpaper") { dismiss(); openWallpaper() },
-                Ui.tile(this, R.drawable.ic_widgets, "Widget") { dismiss(); showWidgetSheet() },
-                Ui.tile(this, R.drawable.ic_settings, "Pengaturan") { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }
+                Ui.tile(this, R.drawable.ic_wallpaper, I18n.t("menu.wallpaper")) { dismiss(); openWallpaper() },
+                Ui.tile(this, R.drawable.ic_widgets, I18n.t("menu.widget")) { dismiss(); showWidgetSheet() },
+                Ui.tile(this, R.drawable.ic_settings, I18n.t("menu.settings")) { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }
             )
             for (t in tiles) row.addView(t, Ui.lp(0, -2, 1f))
             col.addView(row)
@@ -199,9 +199,9 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun openWallpaper() {
         try {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), I18n.t("menu.wallpaper")))
         } catch (_: Exception) {
-            Toast.makeText(this, "Pemilih wallpaper tidak tersedia", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, I18n.t("wallpaper.unavailable"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -251,13 +251,13 @@ class LauncherActivity : AppCompatActivity() {
                 ?: grid.freeSlot(w, h, used) ?: grid.freeSlot(1, 1, used)
             LogRecorder.d("Place", "id=$id ${info.provider.flattenToShortString()} tersimpan=$saved span=${w}x$h -> sel=$cell grid=${grid.cols}x${grid.rows}")
             if (cell == null) {
-                Toast.makeText(this, "Grid penuh, sebagian widget disembunyikan", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, I18n.t("widget.grid_full_hidden"), Toast.LENGTH_SHORT).show()
                 continue
             }
             if (saved == null) GridPrefs.save(this, id, cell)
             val hv = try { host.createView(PlainContext(this), id, info) as WidgetHostView } catch (e: Exception) {
                 LogRecorder.d("Place", "createView GAGAL id=$id", e)
-                Toast.makeText(this, "Gagal memuat widget (${e.javaClass.simpleName})", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, I18n.t("widget.load_failed", e.javaClass.simpleName), Toast.LENGTH_SHORT).show()
                 continue
             }
             hv.updateAppWidgetOptions(hostOptions())
@@ -333,7 +333,7 @@ class LauncherActivity : AppCompatActivity() {
         }
         hv.bringToFront()
         if (info.resizeMode == AppWidgetProviderInfo.RESIZE_NONE) {
-            Toast.makeText(this, "Widget ini tidak bisa diubah ukurannya", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, I18n.t("widget.no_resize"), Toast.LENGTH_SHORT).show()
             return
         }
         handle.visibility = View.VISIBLE
@@ -414,14 +414,14 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun widgetName(id: Int): String =
-        awm.getAppWidgetInfo(id)?.loadLabel(packageManager)?.toString() ?: "Widget $id"
+        awm.getAppWidgetInfo(id)?.loadLabel(packageManager)?.toString() ?: I18n.t("widget.fallback_name", id)
 
     private fun showWidgetSheet() {
         Ui.sheet(this) { col, dismiss ->
-            col.addView(Ui.headline(this, "Widget"))
+            col.addView(Ui.headline(this, I18n.t("menu.widget")))
             val ids = widgetIds()
             col.addView(Ui.muted(this,
-                if (ids.isEmpty()) "Belum ada widget di layar." else "${ids.size} widget di layar. Tekan-tahan lalu geser widget untuk memindahkan atau membuangnya.")
+                if (ids.isEmpty()) I18n.t("widget.none") else I18n.t("widget.count", ids.size))
                 .apply { setPadding(0, 4.dp(context), 0, 16.dp(context)) })
             val rows = ArrayList<View>()
             for (id in ids) {
@@ -431,11 +431,11 @@ class LauncherActivity : AppCompatActivity() {
                     setPadding(20.dp(context), 6.dp(context), 8.dp(context), 6.dp(context))
                 }
                 row.addView(Ui.body(this, widgetName(id)).apply { maxLines = 1 }, Ui.lp(0, -2, 1f))
-                row.addView(Ui.iconButton(this, R.drawable.ic_delete, "Hapus") { dismiss(); confirmRemove(id) })
+                row.addView(Ui.iconButton(this, R.drawable.ic_delete, I18n.t("common.delete")) { dismiss(); confirmRemove(id) })
                 col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
                 rows.add(row)
             }
-            col.addView(Ui.button(this, "Tambah widget", Ui.Btn.FILLED, R.drawable.ic_add) { dismiss(); pickWidget() },
+            col.addView(Ui.button(this, I18n.t("widget.add"), Ui.Btn.FILLED, R.drawable.ic_add) { dismiss(); pickWidget() },
                 Ui.lp(-1, -2, t = 8.dp(this)))
             Ui.stagger(rows, 40L)
         }
@@ -444,7 +444,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun pickWidget() {
         WidgetPicker.show(this) { info ->
             if (grid.freeSlot(spanW(info), spanH(info), grid.cells()) == null && grid.freeSlot(1, 1, grid.cells()) == null) {
-                Toast.makeText(this, "Grid penuh. Hapus widget atau perbesar grid di Pengaturan.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, I18n.t("widget.grid_full"), Toast.LENGTH_LONG).show()
                 return@show
             }
             val id = host.allocateAppWidgetId()
@@ -466,7 +466,7 @@ class LauncherActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 LogRecorder.d("Pick", "GAGAL memasang id=$id", e)
                 host.deleteAppWidgetId(id); pendingId = -1
-                Toast.makeText(this, "Widget ini tidak bisa dipasang (${e.javaClass.simpleName})", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, I18n.t("widget.cant_install", e.javaClass.simpleName), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -486,7 +486,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun confirmRemove(id: Int) {
-        Ui.confirm(this, "Hapus widget ${widgetName(id)}?", "Hapus") {
+        Ui.confirm(this, I18n.t("widget.confirm_delete", widgetName(id)), I18n.t("common.delete")) {
             removeWidget(id)
         }
     }
@@ -514,7 +514,7 @@ class LauncherActivity : AppCompatActivity() {
         LogRecorder.d("Config", "configureOrAdd id=$id info=${info?.provider?.flattenToShortString()} configure=${info?.configure?.flattenToShortString()}")
         if (info == null) {
             cancelPending(id)
-            Toast.makeText(this, "Widget tidak tersedia", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, I18n.t("widget.unavailable"), Toast.LENGTH_SHORT).show()
             return
         }
         if (info.configure != null) {

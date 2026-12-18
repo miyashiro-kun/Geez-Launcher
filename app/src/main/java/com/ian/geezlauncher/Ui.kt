@@ -153,7 +153,7 @@ object Ui {
     // ───── input ─────
     class Search(val layout: TextInputLayout, val edit: TextInputEditText)
 
-    fun search(ctx: Context, hint: String = "Cari aplikasi"): Search {
+    fun search(ctx: Context, hint: String = I18n.t("common.search_app")): Search {
         val til = TextInputLayout(ctx, null, MR.attr.textInputOutlinedStyle)
         til.hint = hint
         til.setStartIconDrawable(R.drawable.ic_search)
@@ -214,7 +214,7 @@ object Ui {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(8.dp(act), 8.dp(act), 16.dp(act), 8.dp(act))
         }
-        header.addView(iconButton(act, R.drawable.ic_arrow_back, "Kembali") { act.finish() }, lp(-2, -2, r = 4.dp(act)))
+        header.addView(iconButton(act, R.drawable.ic_arrow_back, I18n.t("common.back")) { act.finish() }, lp(-2, -2, r = 4.dp(act)))
         val tcol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         tcol.addView(text(act, title, MR.style.TextAppearance_Material3_TitleLarge))
         if (subtitle != null) tcol.addView(muted(act, subtitle))
@@ -251,7 +251,7 @@ object Ui {
     fun confirm(act: Activity, message: String, okLabel: String, onOk: () -> Unit) {
         MaterialAlertDialogBuilder(act)
             .setMessage(message)
-            .setNegativeButton("Batal", null)
+            .setNegativeButton(I18n.t("common.cancel"), null)
             .setPositiveButton(okLabel) { _, _ -> onOk() }
             .show()
     }

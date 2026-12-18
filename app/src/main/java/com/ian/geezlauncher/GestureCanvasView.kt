@@ -63,7 +63,7 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (strokes.size >= GestureRecognizer.MAX_STROKES) {
-                    Toast.makeText(context, "Maksimal ${GestureRecognizer.MAX_STROKES} goresan", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, I18n.t("gc.max", GestureRecognizer.MAX_STROKES), Toast.LENGTH_SHORT).show()
                     return false
                 }
                 cur.clear()
@@ -97,7 +97,7 @@ class GestureCanvasView(ctx: Context) : View(ctx) {
             while (x < width) { canvas.drawCircle(x, y, 1.5f * d, dot); x += step }
             y += step
         }
-        if (strokes.isEmpty() && cur.isEmpty()) canvas.drawText("Gambar gestur di sini · boleh beberapa goresan", width / 2f, height / 2f, hint)
+        if (strokes.isEmpty() && cur.isEmpty()) canvas.drawText(I18n.t("gc.hint"), width / 2f, height / 2f, hint)
         canvas.drawPath(path, glow)
         canvas.drawPath(path, core)
     }

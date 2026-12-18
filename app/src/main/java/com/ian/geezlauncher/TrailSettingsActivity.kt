@@ -30,7 +30,7 @@ class TrailSettingsActivity : AppCompatActivity() {
             col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
             rows.add(row)
         }
-        setContentView(Ui.screen(this, "Jejak gestur", "Ketuk gaya untuk memakainya",
+        setContentView(Ui.screen(this, I18n.t("trail.title"), I18n.t("trail.pick"),
             ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
         Ui.stagger(rows, 80L)
         refreshSelection()

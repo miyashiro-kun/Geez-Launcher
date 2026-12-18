@@ -119,7 +119,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         stepDemo(now)
-        if (interactive) canvas.drawText("Coba gambar di sini", 16f * d, height - 14f * d, hint)
+        if (interactive) canvas.drawText(I18n.t("trail.try"), 16f * d, height - 14f * d, hint)
         trail.draw(canvas, now)
         postInvalidateOnAnimation()
     }

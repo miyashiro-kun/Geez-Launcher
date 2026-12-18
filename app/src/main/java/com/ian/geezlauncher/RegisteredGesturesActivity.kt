@@ -35,7 +35,7 @@ class RegisteredGesturesActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp(context), 4.dp(context), 12.dp(context), 32.dp(context))
         }
-        setContentView(Ui.screen(this, "Gestur terdaftar", "Coretan untuk membuka aplikasi",
+        setContentView(Ui.screen(this, I18n.t("rg.title"), I18n.t("rg.sub"),
             ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
     }
 
@@ -50,7 +50,7 @@ class RegisteredGesturesActivity : AppCompatActivity() {
         val rows = ArrayList<View>()
 
         if (items.isEmpty()) {
-            val empty = Ui.muted(this, "Belum ada gestur. Daftarkan satu untuk membuka aplikasi dengan coretan, boleh beberapa goresan.")
+            val empty = Ui.muted(this, I18n.t("rg.empty"))
                 .apply { setPadding(12.dp(context), 8.dp(context), 12.dp(context), 16.dp(context)) }
             col.addView(empty)
             rows.add(empty)
@@ -64,7 +64,7 @@ class RegisteredGesturesActivity : AppCompatActivity() {
             rows.add(row)
         }
 
-        val add = Ui.button(this, "Daftarkan gestur", Ui.Btn.FILLED, R.drawable.ic_add) {
+        val add = Ui.button(this, I18n.t("reg.title"), Ui.Btn.FILLED, R.drawable.ic_add) {
             startActivity(Intent(this, RegisterGestureActivity::class.java))
         }
         col.addView(add, Ui.lp(-1, -2, l = 4.dp(this), t = 8.dp(this), r = 4.dp(this)))
@@ -83,10 +83,10 @@ class RegisteredGesturesActivity : AppCompatActivity() {
         val head = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(Ui.title(this, e.label).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        t.addView(Ui.muted(this, "${e.strokes.size} goresan"))
+        t.addView(Ui.muted(this, I18n.t("rg.strokes", e.strokes.size)))
         head.addView(t, Ui.lp(0, -2, 1f))
-        head.addView(Ui.iconButton(this, R.drawable.ic_delete, "Hapus gestur ${e.label}") {
-            Ui.confirm(this, "Hapus gestur untuk ${e.label}?", "Hapus") { store.remove(e.id); refresh() }
+        head.addView(Ui.iconButton(this, R.drawable.ic_delete, I18n.t("rg.delete_desc", e.label)) {
+            Ui.confirm(this, I18n.t("rg.confirm", e.label), I18n.t("common.delete")) { store.remove(e.id); refresh() }
         })
         body.addView(head, Ui.lp(-1, -2, l = 8.dp(this), t = 6.dp(this)))
         return card

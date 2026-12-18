@@ -33,7 +33,7 @@ class AppsActivity : AppCompatActivity() {
 
         adapter = AppAdapter(this, { item -> trailingFor(item) }) { item ->
             val i = packageManager.getLaunchIntentForPackage(item.pkg)
-            if (i != null) startActivity(i) else Toast.makeText(this, "Tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+            if (i != null) startActivity(i) else Toast.makeText(this, I18n.t("apps.cant_open"), Toast.LENGTH_SHORT).show()
         }
         val lv = ListView(this).apply {
             divider = ColorDrawable(Color.TRANSPARENT)
@@ -45,7 +45,7 @@ class AppsActivity : AppCompatActivity() {
             this.adapter = this@AppsActivity.adapter
         }
         col.addView(lv, Ui.lp(-1, 0, 1f))
-        val root = Ui.screen(this, "Aplikasi", "Memuat…", col)
+        val root = Ui.screen(this, I18n.t("apps.title"), I18n.t("apps.loading"), col)
         setContentView(root)
         val subtitle = findSubtitle(root)
         Ui.stagger(listOf(search.layout, lv), 80L)
@@ -56,7 +56,7 @@ class AppsActivity : AppCompatActivity() {
             val apps = AppRepo.load(this)
             runOnUiThread {
                 adapter.setItems(apps)
-                subtitle?.text = "${apps.size} aplikasi terpasang"
+                subtitle?.text = I18n.t("apps.count", apps.size)
             }
         }.start()
     }
@@ -77,9 +77,9 @@ class AppsActivity : AppCompatActivity() {
 
     private fun trailingFor(item: AppItem): View {
         if (item.pkg in registered) {
-            return Ui.badge(this, "Ada gestur")
+            return Ui.badge(this, I18n.t("apps.has_gesture"))
         }
-        val b: MaterialButton = Ui.button(this, "Gestur", Ui.Btn.TONAL, R.drawable.ic_add) {
+        val b: MaterialButton = Ui.button(this, I18n.t("apps.gesture"), Ui.Btn.TONAL, R.drawable.ic_add) {
             startActivity(Intent(this, RegisterGestureActivity::class.java)
                 .putExtra(RegisterGestureActivity.EXTRA_PKG, item.pkg)
                 .putExtra(RegisterGestureActivity.EXTRA_LABEL, item.label))

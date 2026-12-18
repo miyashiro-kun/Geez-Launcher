@@ -14,7 +14,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Tiga puluh lima jenis jejak gestur. */
-enum class TrailType(val id: String, val title: String, val desc: String) {
+enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
     NEON("neon", "Cahaya Neon", "Garis bercahaya lembut dengan titik terang di ujung jari."),
@@ -50,6 +50,9 @@ enum class TrailType(val id: String, val title: String, val desc: String) {
     RIBBON("ribbon", "Pita Satin", "Pita dua sisi yang memilin saat bergerak."),
     BUTTERFLY("butterfly", "Kupu-kupu", "Kupu-kupu berwarna lembut yang mengepak dan terbang menjauh."),
     HEX("hex", "Sarang Lebah", "Sel segi enam yang menyala saat disentuh lalu padam.");
+
+    /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
+    val title: String get() = I18n.tOr("tt.$id", idTitle)
 
     fun create(density: Float): Trail = when (this) {
         SUMI -> SumiTrail(density)

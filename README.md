@@ -5,7 +5,7 @@
 **Tanpa ikon. Tanpa drawer. Cukup gambar.**
 
 Launcher Android minimalis yang membuka aplikasi lewat coretan gestur di layar utama,
-lengkap dengan 35 efek jejak animasi dan tampilan Material You.
+lengkap dengan 35 efek jejak animasi, tampilan Material You, dan 5 pilihan bahasa.
 
 ![Android](https://img.shields.io/badge/Android-8.1%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)
@@ -38,7 +38,7 @@ flowchart LR
 - **Penolak gestur kembar.** Gestur yang terlalu mirip dengan milik aplikasi lain ditolak saat disimpan.
 - **Ketepatan gestur** bisa diatur: *Ketat*, *Seimbang*, atau *Longgar*.
 - **Jeda antar goresan** bisa diatur (0,3 sampai 1,5 detik).
-- **Gestur terdaftar** tampil sebagai kartu grid. Tiap kartu memutar ulang goresannya dengan gaya jejak pilihanmu, dan bisa dihapus dari situ.
+- **Gestur terdaftar** tampil sebagai kartu grid. Tiap kartu memutar ulang goresannya satu per satu dengan garis neon putih di atas latar gelap, seperti diagram urutan goresan, dan bisa dihapus dari situ.
 
 ### 🌈 35 jejak gestur
 Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pemilihan.
@@ -66,8 +66,22 @@ Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pem
 - **Edge light.** Kedipan cahaya di tepi layar sebagai pengganti toast: warna berbeda untuk *gestur tidak dikenali* dan *gestur berhasil ditambahkan*.
 - Ikon adaptive + monochrome (themed icon Android 13+), serta transisi layar dengan emphasized easing.
 
+### 🌐 Bahasa
+Pilih di **Pengaturan → Sistem → Bahasa** (paling atas), berlaku langsung tanpa restart manual:
+
+| Bahasa | Tampilan |
+|---|---|
+| Indonesia *(bawaan)* | Bahasa Indonesia |
+| Jawa | Basa Jawa |
+| Jepang | 日本語 |
+| Jepang (romaji) | Nihongo (Romaji) |
+| Inggris | English |
+
+Terjemahan ada di satu tempat, yaitu `I18n.kt`. Untuk memperbaiki kata atau menambah bahasa baru, cukup edit tabelnya.
+
 ### 🛠️ Alat bantu
 - **Rekam log** untuk menelusuri masalah, bisa dibagikan atau disalin langsung dari Pengaturan.
+- **Tentang aplikasi** (paling bawah di tab Sistem): versi, lisensi, dan cara kerja singkat.
 
 ## ⚙️ Pengaturan
 
@@ -77,7 +91,7 @@ Tekan-tahan layar kosong → **Pengaturan**. Menu dibagi tiga tab yang bisa dige
 |---|---|
 | **Gestur** | Jejak gestur · Gestur terdaftar · Ketepatan · Jeda antar goresan |
 | **Tampilan** | Tata letak widget · Redupkan layar · Gradasi bilah sistem · Edge light |
-| **Sistem** | Rekam log · Semua aplikasi · Jadikan launcher default |
+| **Sistem** | Bahasa · Rekam log · Semua aplikasi · Jadikan launcher default · Tentang aplikasi |
 
 ## 🚀 Memulai
 
@@ -133,7 +147,8 @@ Semua kode ada di `app/src/main/java/com/ian/geezlauncher/`.
 | `RegisterGestureActivity` · `RegisteredGesturesActivity` | Mendaftarkan gestur dan melihat/mengelolanya |
 | `Trails` · `TrailPreviewView` · `TrailSettingsActivity` | 35 efek jejak dan pratinjaunya |
 | `WidgetGrid` · `WidgetPicker` · `TrashView` | Grid widget, pemilih widget, dan area hapus |
-| `SettingsActivity` | Pengaturan bertab |
+| `SettingsActivity` · `AboutActivity` | Pengaturan bertab dan layar Tentang aplikasi |
+| `I18n` | Mesin terjemahan dan tabel 5 bahasa |
 | `Scrim` · `EdgeFlashView` | Gradasi bilah sistem, redup layar, dan edge light |
 | `Ui` | Pembantu Material 3: warna tema, tombol, kartu, sheet, animasi |
 | `LogRecorder` | Perekam log |

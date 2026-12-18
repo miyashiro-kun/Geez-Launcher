@@ -43,9 +43,9 @@ class SettingsActivity : AppCompatActivity() {
 
         // Pengaturan dibagi 3 tab yang bisa digeser: Gestur · Tampilan · Sistem.
         val tabs = listOf<Pair<String, List<View>>>(
-            "Gestur" to listOf(trailCard, gestureCard, sensitivityCard(), gapCard()),
-            "Tampilan" to listOf(gridCard(), dimCard(), scrimCard(), edgeCard()),
-            "Sistem" to listOf(logCard(), systemCard()))
+            I18n.t("tab.gesture") to listOf(trailCard, gestureCard, sensitivityCard(), gapCard()),
+            I18n.t("tab.display") to listOf(gridCard(), dimCard(), scrimCard(), edgeCard()),
+            I18n.t("tab.system") to listOf(languageCard(), logCard(), systemCard(), aboutCard()))
 
         val pages = tabs.map { (_, cards) ->
             val col = LinearLayout(this).apply {
@@ -74,7 +74,7 @@ class SettingsActivity : AppCompatActivity() {
 
         flash = EdgeFlashView(this)
         setContentView(android.widget.FrameLayout(this).apply {
-            addView(Ui.screen(this@SettingsActivity, "Pengaturan", "Jejak, gestur, dan perilaku launcher", content),
+            addView(Ui.screen(this@SettingsActivity, I18n.t("set.title"), I18n.t("set.sub"), content),
                 android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(flash, android.widget.FrameLayout.LayoutParams(-1, -1))
         })
@@ -104,8 +104,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshTrail() {
         val b = trailCard.body
         b.removeAllViews()
-        b.addView(linkRow(R.drawable.ic_brush, "Jejak gestur",
-            "${store.trailType.title} · efek saat kamu menggambar di layar utama") {
+        b.addView(linkRow(R.drawable.ic_brush, I18n.t("trail.title"),
+            I18n.t("trail.link_sub", store.trailType.title)) {
             startActivity(Intent(this, TrailSettingsActivity::class.java))
         })
     }
@@ -116,9 +116,9 @@ class SettingsActivity : AppCompatActivity() {
         val b = gestureCard.body
         b.removeAllViews()
         val n = store.all().size
-        val sub = if (n == 0) "Belum ada · daftarkan coretan untuk membuka aplikasi"
-                  else "$n gestur · lihat animasi garis dan kelola"
-        b.addView(linkRow(R.drawable.ic_gesture, "Gestur terdaftar", sub) {
+        val sub = if (n == 0) I18n.t("rg.link_none")
+                  else I18n.t("rg.link_count", n)
+        b.addView(linkRow(R.drawable.ic_gesture, I18n.t("rg.title"), sub) {
             startActivity(Intent(this, RegisteredGesturesActivity::class.java))
         })
     }
@@ -126,9 +126,9 @@ class SettingsActivity : AppCompatActivity() {
     // ───────── slider ─────────
 
     private fun levelText(p: Int) = when {
-        p < 34 -> "Ketat"
-        p < 67 -> "Seimbang"
-        else -> "Longgar"
+        p < 34 -> I18n.t("sens.strict")
+        p < 67 -> I18n.t("sens.balanced")
+        else -> I18n.t("sens.loose")
     }
 
     private fun slider(from: Float, to: Float, step: Float, value: Float, onChange: (Float) -> Unit): Slider =
@@ -145,11 +145,11 @@ class SettingsActivity : AppCompatActivity() {
         val c = Ui.card(this)
         val b = c.body
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.title(this, "Ketepatan gestur"), Ui.lp(0, -2, 1f))
+        head.addView(Ui.title(this, I18n.t("sens.title")), Ui.lp(0, -2, 1f))
         val level = Ui.badge(this, levelText(store.sensitivity))
         head.addView(level)
         b.addView(head)
-        b.addView(Ui.muted(this, "Makin longgar, coretan yang kurang rapi tetap dikenali (risiko salah buka naik).")
+        b.addView(Ui.muted(this, I18n.t("sens.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 4.dp(context)) })
         b.addView(slider(0f, 100f, 1f, store.sensitivity.toFloat()) { v ->
             val p = v.toInt()
@@ -159,17 +159,17 @@ class SettingsActivity : AppCompatActivity() {
         return c
     }
 
-    private fun gapText(ms: Int) = String.format(java.util.Locale.US, "%.1f dtk", ms / 1000f)
+    private fun gapText(ms: Int) = I18n.t("gap.unit", String.format(java.util.Locale.US, "%.1f", ms / 1000f))
 
     private fun gapCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.title(this, "Jeda antar goresan"), Ui.lp(0, -2, 1f))
+        head.addView(Ui.title(this, I18n.t("gap.title")), Ui.lp(0, -2, 1f))
         val value = Ui.badge(this, gapText(store.strokeGapMs))
         head.addView(value)
         b.addView(head)
-        b.addView(Ui.muted(this, "Waktu menunggu goresan berikutnya sebelum gestur dibaca. Perpanjang jika gestur banyak goresan sering terpotong.")
+        b.addView(Ui.muted(this, I18n.t("gap.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 4.dp(context)) })
         b.addView(slider(300f, 1500f, 50f, store.strokeGapMs.toFloat()) { v ->
             store.strokeGapMs = v.toInt()
@@ -184,21 +184,21 @@ class SettingsActivity : AppCompatActivity() {
         val c = Ui.card(this)
         val b = c.body
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.title(this, "Tata letak widget"), Ui.lp(0, -2, 1f))
+        head.addView(Ui.title(this, I18n.t("grid.title")), Ui.lp(0, -2, 1f))
         fun size() = "${GridPrefs.cols(this)} × ${GridPrefs.rows(this)}"
         val badge = Ui.badge(this, size())
         head.addView(badge)
         b.addView(head)
         for ((key, label, range, value) in listOf(
-            Axis("cols", "Kolom", GridPrefs.COLS, GridPrefs.cols(this)),
-            Axis("rows", "Baris", GridPrefs.ROWS, GridPrefs.rows(this)))) {
+            Axis("cols", I18n.t("grid.cols"), GridPrefs.COLS, GridPrefs.cols(this)),
+            Axis("rows", I18n.t("grid.rows"), GridPrefs.ROWS, GridPrefs.rows(this)))) {
             b.addView(Ui.muted(this, label), Ui.lp(-1, -2, t = 8.dp(this)))
             b.addView(slider(range.first.toFloat(), range.last.toFloat(), 1f, value.toFloat()) { v ->
                 GridPrefs.prefs(this).edit().putInt(key, v.toInt()).apply()
                 badge.text = size()
             })
         }
-        b.addView(Ui.muted(this, "Latar semi-transparan di belakang widget (0 = mati)"), Ui.lp(-1, -2, t = 8.dp(this)))
+        b.addView(Ui.muted(this, I18n.t("grid.bg")), Ui.lp(-1, -2, t = 8.dp(this)))
         b.addView(slider(0f, 80f, 5f, GridPrefs.bg(this).toFloat()) { v ->
             GridPrefs.prefs(this).edit().putInt("bg", v.toInt()).apply()
         })
@@ -220,14 +220,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun scrimCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
-        b.addView(Ui.title(this, "Gradasi bilah sistem"))
-        b.addView(Ui.muted(this, "Tambahkan bayangan gelap di bawah ikon status bar / navigasi supaya tetap terlihat di wallpaper cerah.")
+        b.addView(Ui.title(this, I18n.t("scrim.title")))
+        b.addView(Ui.muted(this, I18n.t("scrim.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
-        b.addView(switchRow("Status bar (atas)", ScrimPrefs.top(this)) { ScrimPrefs.setTop(this, it) })
-        b.addView(switchRow("Navigasi (bawah)", ScrimPrefs.bottom(this)) { ScrimPrefs.setBottom(this, it) })
+        b.addView(switchRow(I18n.t("scrim.top"), ScrimPrefs.top(this)) { ScrimPrefs.setTop(this, it) })
+        b.addView(switchRow(I18n.t("scrim.bottom"), ScrimPrefs.bottom(this)) { ScrimPrefs.setBottom(this, it) })
 
         val sizeHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        sizeHead.addView(Ui.muted(this, "Ukuran"), Ui.lp(0, -2, 1f))
+        sizeHead.addView(Ui.muted(this, I18n.t("common.size")), Ui.lp(0, -2, 1f))
         val sizeBadge = Ui.badge(this, "${ScrimPrefs.size(this)} dp")
         sizeHead.addView(sizeBadge)
         b.addView(sizeHead, Ui.lp(-1, -2, t = 10.dp(this)))
@@ -236,7 +236,7 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         val strHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        strHead.addView(Ui.muted(this, "Kekuatan"), Ui.lp(0, -2, 1f))
+        strHead.addView(Ui.muted(this, I18n.t("common.strength")), Ui.lp(0, -2, 1f))
         val strBadge = Ui.badge(this, "${ScrimPrefs.strength(this)}%")
         strHead.addView(strBadge)
         b.addView(strHead, Ui.lp(-1, -2, t = 4.dp(this)))
@@ -260,13 +260,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun dimCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
-        b.addView(Ui.title(this, "Redupkan layar saat gestur"))
-        b.addView(Ui.muted(this, "Layar memudar gelap perlahan begitu kamu mulai menggambar, lalu terang lagi setelah gestur selesai.")
+        b.addView(Ui.title(this, I18n.t("dim.title")))
+        b.addView(Ui.muted(this, I18n.t("dim.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
-        b.addView(switchRow("Aktifkan", ScrimPrefs.dim(this)) { ScrimPrefs.setDim(this, it) })
-        labeledSlider(b, "Kekuatan", "${ScrimPrefs.dimStrength(this)}%", 10.dp(this), 10f, 90f, 5f,
+        b.addView(switchRow(I18n.t("dim.enable"), ScrimPrefs.dim(this)) { ScrimPrefs.setDim(this, it) })
+        labeledSlider(b, I18n.t("common.strength"), "${ScrimPrefs.dimStrength(this)}%", 10.dp(this), 10f, 90f, 5f,
             ScrimPrefs.dimStrength(this).toFloat(), { "$it%" }) { ScrimPrefs.setDimStrength(this, it) }
-        labeledSlider(b, "Durasi fade", "${ScrimPrefs.dimMs(this)} ms", 4.dp(this), 100f, 600f, 50f,
+        labeledSlider(b, I18n.t("dim.fade"), "${ScrimPrefs.dimMs(this)} ms", 4.dp(this), 100f, 600f, 50f,
             ScrimPrefs.dimMs(this).toFloat(), { "$it ms" }) { ScrimPrefs.setDimMs(this, it) }
         return c
     }
@@ -276,11 +276,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun edgeCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
-        b.addView(Ui.title(this, "Edge light"))
-        b.addView(Ui.muted(this, "Cahaya di sisi layar sebagai pengganti notifikasi. Pilih warna untuk tiap kejadian.")
+        b.addView(Ui.title(this, I18n.t("edge.title")))
+        b.addView(Ui.muted(this, I18n.t("edge.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 4.dp(context)) })
-        colorPicker(b, "Gestur tidak dikenali", 10.dp(this), EdgeLightPrefs.errorColor(this), { EdgeLightPrefs.setErrorColor(this, it) })
-        colorPicker(b, "Gestur berhasil ditambahkan", 14.dp(this), EdgeLightPrefs.addColor(this), { EdgeLightPrefs.setAddColor(this, it) })
+        colorPicker(b, I18n.t("edge.error"), 10.dp(this), EdgeLightPrefs.errorColor(this), { EdgeLightPrefs.setErrorColor(this, it) })
+        colorPicker(b, I18n.t("edge.added"), 14.dp(this), EdgeLightPrefs.addColor(this), { EdgeLightPrefs.setAddColor(this, it) })
         return c
     }
 
@@ -292,7 +292,7 @@ class SettingsActivity : AppCompatActivity() {
         var current = initial
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(Ui.body(this, label), Ui.lp(0, -2, 1f))
-        head.addView(Ui.button(this, "Coba", Ui.Btn.TONAL) { flash.flash(current) })
+        head.addView(Ui.button(this, I18n.t("edge.try"), Ui.Btn.TONAL) { flash.flash(current) })
         b.addView(head, Ui.lp(-1, -2, t = topMargin))
 
         val dots = ArrayList<View>()
@@ -323,7 +323,7 @@ class SettingsActivity : AppCompatActivity() {
 
         val hsv = FloatArray(3)
         Color.colorToHSV(initial, hsv)
-        b.addView(Ui.muted(this, "Warna kustom (geser untuk memilih corak)"), Ui.lp(-1, -2, t = 4.dp(this)))
+        b.addView(Ui.muted(this, I18n.t("edge.custom")), Ui.lp(-1, -2, t = 4.dp(this)))
         b.addView(slider(0f, 360f, 1f, hsv[0]) { h ->
             current = Color.HSVToColor(floatArrayOf(h, 1f, 1f)); save(current); refresh()
         })
@@ -334,37 +334,37 @@ class SettingsActivity : AppCompatActivity() {
     private fun logCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
-        b.addView(Ui.title(this, "Rekam log"))
-        b.addView(Ui.muted(this, "Untuk menelusuri masalah (mis. widget tidak muncul). Nyalakan, ulangi langkah yang bermasalah, lalu bagikan log-nya.")
+        b.addView(Ui.title(this, I18n.t("log.title")))
+        b.addView(Ui.muted(this, I18n.t("log.desc"))
             .apply { setPadding(0, 4.dp(context), 0, 8.dp(context)) })
         val status = Ui.muted(this, "")
-        fun refresh() { status.text = "Log tersimpan: ${LogRecorder.size(this) / 1024} KB" }
-        b.addView(switchRow("Rekam log", LogRecorder.enabled()) { LogRecorder.setEnabled(this, it); refresh() })
+        fun refresh() { status.text = I18n.t("log.size", LogRecorder.size(this) / 1024) }
+        b.addView(switchRow(I18n.t("log.title"), LogRecorder.enabled()) { LogRecorder.setEnabled(this, it); refresh() })
         b.addView(status, Ui.lp(-1, -2, t = 4.dp(this)))
         refresh()
         val row = LinearLayout(this)
-        row.addView(Ui.button(this, "Bagikan", Ui.Btn.FILLED) {
-            Toast.makeText(this, "Menyiapkan log…", Toast.LENGTH_SHORT).show()
+        row.addView(Ui.button(this, I18n.t("common.share"), Ui.Btn.FILLED) {
+            Toast.makeText(this, I18n.t("log.preparing"), Toast.LENGTH_SHORT).show()
             Thread {
                 val text = LogRecorder.export(this)
                 runOnUiThread {
                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_SUBJECT, "Geez Launcher log")
-                        .putExtra(Intent.EXTRA_TEXT, text.takeLast(200_000)), "Bagikan log"))
+                        .putExtra(Intent.EXTRA_TEXT, text.takeLast(200_000)), I18n.t("log.share_chooser")))
                 }
             }.start()
         }, Ui.lp(0, -2, 1f, r = 6.dp(this)))
-        row.addView(Ui.button(this, "Salin", Ui.Btn.TONAL) {
+        row.addView(Ui.button(this, I18n.t("common.copy"), Ui.Btn.TONAL) {
             Thread {
                 val text = LogRecorder.export(this)
                 runOnUiThread {
                     val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Geez log", text.takeLast(200_000)))
-                    Toast.makeText(this, "Log disalin", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, I18n.t("log.copied"), Toast.LENGTH_SHORT).show()
                 }
             }.start()
         }, Ui.lp(0, -2, 1f, l = 3.dp(this), r = 3.dp(this)))
-        row.addView(Ui.button(this, "Hapus", Ui.Btn.TONAL) {
+        row.addView(Ui.button(this, I18n.t("common.delete"), Ui.Btn.TONAL) {
             LogRecorder.clear(this); refresh()
         }, Ui.lp(0, -2, 1f, l = 6.dp(this)))
         b.addView(row, Ui.lp(-1, -2, t = 12.dp(this)))
@@ -399,14 +399,58 @@ class SettingsActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
         }
 
+    // ───────── bahasa & tentang ─────────
+
+    private fun languageCard(): MaterialCardView {
+        val c = Ui.card(this)
+        c.body.addView(linkRow(R.drawable.ic_language, I18n.t("lang.title"), I18n.current.native) { showLanguageSheet() })
+        return c
+    }
+
+    private fun showLanguageSheet() {
+        Ui.sheet(this) { col, dismiss ->
+            col.addView(Ui.headline(this, I18n.t("lang.title")), Ui.lp(-1, -2))
+            col.addView(Ui.muted(this, I18n.t("lang.sub")), Ui.lp(-1, -2, b = 14.dp(this)))
+            for (l in Lang.values()) {
+                val on = l == I18n.current
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.rippleBg(context, if (on) Ui.secondaryContainer(context) else 0x00000000, 16)
+                    setPadding(16.dp(context), 14.dp(context), 16.dp(context), 14.dp(context))
+                    addView(Ui.body(context, l.native), Ui.lp(0, -2, 1f))
+                    if (on) addView(ImageView(context).apply {
+                        setImageResource(R.drawable.ic_check)
+                        imageTintList = android.content.res.ColorStateList.valueOf(Ui.primary(context))
+                    }, LinearLayout.LayoutParams(22.dp(context), 22.dp(context)))
+                    setOnClickListener {
+                        dismiss()
+                        if (l != I18n.current) {
+                            I18n.set(this@SettingsActivity, l)
+                            this@SettingsActivity.recreate()
+                        }
+                    }
+                }
+                col.addView(row, Ui.lp(-1, -2, b = 4.dp(this)))
+            }
+        }
+    }
+
+    private fun aboutCard(): MaterialCardView {
+        val c = Ui.card(this)
+        c.body.addView(linkRow(R.drawable.ic_info, I18n.t("about.title"), I18n.t("about.sub")) {
+            startActivity(Intent(this, AboutActivity::class.java))
+        })
+        return c
+    }
+
     private fun systemCard(): MaterialCardView {
         val c = Ui.card(this)
         val b = c.body
-        b.addView(Ui.title(this, "Sistem"), Ui.lp(-1, -2, b = 4.dp(this)))
-        b.addView(linkRow(R.drawable.ic_apps, "Lihat semua aplikasi", "Cari dan buka aplikasi terpasang") {
+        b.addView(Ui.title(this, I18n.t("tab.system")), Ui.lp(-1, -2, b = 4.dp(this)))
+        b.addView(linkRow(R.drawable.ic_apps, I18n.t("sys.apps"), I18n.t("sys.apps_sub")) {
             startActivity(Intent(this, AppsActivity::class.java))
         })
-        b.addView(linkRow(R.drawable.ic_home, "Jadikan launcher default", "Buka pengaturan aplikasi layar utama") {
+        b.addView(linkRow(R.drawable.ic_home, I18n.t("sys.default"), I18n.t("sys.default_sub")) {
             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
         })
         return c
