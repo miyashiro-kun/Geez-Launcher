@@ -30,8 +30,7 @@ class AboutActivity : AppCompatActivity() {
         val hero = Ui.card(this)
         hero.body.gravity = Gravity.CENTER_HORIZONTAL
         hero.body.setPadding(20.dp(this), 28.dp(this), 20.dp(this), 24.dp(this))
-        hero.body.addView(ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) },
-            LinearLayout.LayoutParams(84.dp(this), 84.dp(this)))
+        hero.body.addView(AnimatedLogoView(this), LinearLayout.LayoutParams(84.dp(this), 84.dp(this)))
         hero.body.addView(Ui.headline(this, "Geez Launcher").apply { gravity = Gravity.CENTER },
             Ui.lp(-2, -2, t = 14.dp(this)))
         hero.body.addView(Ui.muted(this, I18n.t("about.tagline")).apply { gravity = Gravity.CENTER },

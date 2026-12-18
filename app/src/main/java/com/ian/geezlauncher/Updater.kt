@@ -22,7 +22,7 @@ import java.net.URL
 object Updater {
     const val REPO = "miyashiro-kun/Geez-Launcher"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
-    private const val AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000
+    private const val AUTO_INTERVAL_MS = 15L * 60 * 1000
 
     /** [shaUrl]: berkas `.sha256` di release yang sama (opsional); bila ada, unduhan diverifikasi sebelum bisa dipasang. */
     data class Release(val tag: String, val notes: String, val apkUrl: String, val size: Long, val shaUrl: String? = null)
@@ -42,7 +42,8 @@ object Updater {
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
-    @Volatile private var cancelled = false
+    /** Nomor unduhan aktif. Dinaikkan saat unduhan baru dimulai atau dibatalkan, sehingga thread lama berhenti dan tidak mengganggu status. */
+    @Volatile private var gen = 0
 
     fun listen(l: () -> Unit) { listeners.add(l) }
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
@@ -74,7 +75,7 @@ object Updater {
 
     // ───────── cek ─────────
 
-    /** Cek otomatis (dipanggil saat launcher dibuka), dibatasi tiap 6 jam. [onFound] hanya untuk rilis yang belum diabaikan. */
+    /** Cek otomatis (dipanggil saat launcher dibuka), dibatasi tiap 15 menit. [onFound] dipanggil sekali per rilis (belum diabaikan dan belum pernah dimunculkan). */
     fun autoCheck(ctx: Context, onFound: (Release) -> Unit) {
         val p = prefs(ctx)
         if (System.currentTimeMillis() - p.getLong("last", 0L) < AUTO_INTERVAL_MS) return
@@ -100,7 +101,8 @@ object Updater {
                 val f = File(dir(app), apkName(r.tag))
                 val ready = f.exists() && (r.size <= 0 || f.length() == r.size)
                 if (ready) post(State.Downloaded(r, f)) else post(State.Available(r))
-                if (!ready && prefs(app).getString("ignored", null) != r.tag) main.post { onFound?.invoke(r) }
+                val p = prefs(app)
+                if (p.getString("ignored", null) != r.tag && p.getString("notified", null) != r.tag) main.post { onFound?.invoke(r) }
             } catch (e: Exception) {
                 LogRecorder.d("Updater", "cek gagal", e)
                 post(if (manual) State.Error(e.message ?: e.javaClass.simpleName, null) else before)
@@ -134,6 +136,11 @@ object Updater {
         } finally { c.disconnect() }
     }
 
+    /** Tandai popup untuk rilis ini sudah dimunculkan agar tidak muncul berulang tiap cek. */
+    fun markNotified(ctx: Context, r: Release) {
+        prefs(ctx).edit().putString("notified", r.tag).apply()
+    }
+
     // ───────── abaikan ─────────
 
     fun ignore(ctx: Context, r: Release) {
@@ -146,13 +153,14 @@ object Updater {
     fun download(ctx: Context, r: Release) {
         if (state is State.Downloading) return
         val app = ctx.applicationContext
-        cancelled = false
+        val my = ++gen
+        fun emit(st: State) { if (gen == my) post(st) }
         post(State.Downloading(r, 0L, r.size))
         Thread {
             val d = dir(app)
-            d.listFiles()?.forEach { if (it.name != apkName(r.tag)) it.delete() }
+            d.listFiles()?.forEach { if (it.name != apkName(r.tag) && !it.name.endsWith(".part$my")) it.delete() }
             val finalFile = File(d, apkName(r.tag))
-            val part = File(d, finalFile.name + ".part")
+            val part = File(d, finalFile.name + ".part$my")
             var c: HttpURLConnection? = null
             try {
                 c = URL(r.apkUrl).openConnection() as HttpURLConnection
@@ -167,13 +175,13 @@ object Updater {
                     part.outputStream().use { out ->
                         val buf = ByteArray(32 * 1024)
                         while (true) {
-                            if (cancelled) throw InterruptedException()
+                            if (gen != my) throw InterruptedException()
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
                             done += n
                             val now = SystemClock.uptimeMillis()
-                            if (now - lastPost > 120) { lastPost = now; post(State.Downloading(r, done, total)) }
+                            if (now - lastPost > 120) { lastPost = now; emit(State.Downloading(r, done, total)) }
                         }
                     }
                 }
@@ -183,16 +191,16 @@ object Updater {
                     val want = fetchText(u).trim().split(Regex("\\s+")).firstOrNull().orEmpty().lowercase()
                     if (want.length != 64 || want != sha256(part)) throw IllegalStateException(I18n.t("upd.hash_bad"))
                 }
+                if (gen != my) { part.delete(); return@Thread }
                 finalFile.delete()
                 if (!part.renameTo(finalFile)) throw IllegalStateException("rename gagal")
-                post(State.Downloaded(r, finalFile))
+                emit(State.Downloaded(r, finalFile))
             } catch (e: InterruptedException) {
-                part.delete()
-                post(State.Available(r))
+                part.delete()        // dibatalkan: status sudah dikembalikan oleh cancelDownload()
             } catch (e: Exception) {
                 LogRecorder.d("Updater", "unduh gagal", e)
                 part.delete()
-                post(State.Error(e.message ?: e.javaClass.simpleName, r))
+                emit(State.Error(e.message ?: e.javaClass.simpleName, r))
             } finally { c?.disconnect() }
         }.start()
     }
@@ -221,7 +229,11 @@ object Updater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun cancelDownload() { cancelled = true }
+    /** Hentikan unduhan sekarang juga: status langsung kembali ke "tersedia", tombol Download aktif lagi. */
+    fun cancelDownload() {
+        val s = state
+        if (s is State.Downloading) { gen++; post(State.Available(s.r)) }
+    }
 
     // ───────── pasang ─────────
 

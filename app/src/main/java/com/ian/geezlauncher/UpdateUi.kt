@@ -22,6 +22,8 @@ object UpdateUi {
             col.addView(panel(act, dismiss))
         }
         dialog = d
+        d.setCancelable(true)
+        d.setCanceledOnTouchOutside(true)   // ketuk di luar menutup popup; unduhan tetap jalan
         d.setOnDismissListener { if (dialog === d) dialog = null }
     }
 

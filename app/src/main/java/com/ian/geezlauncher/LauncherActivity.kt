@@ -162,8 +162,11 @@ class LauncherActivity : AppCompatActivity() {
         }
         applyWallpaperTheme()
         // cek rilis baru di GitHub (maks. tiap 6 jam); muncul otomatis tanpa cek manual
-        Updater.autoCheck(this) {
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) UpdateUi.showDialog(this)
+        Updater.autoCheck(this) { r ->
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                Updater.markNotified(this, r)
+                UpdateUi.showDialog(this)
+            }
         }
     }
 

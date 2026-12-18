@@ -63,7 +63,10 @@ class AppAdapter(
             if (onLongClick != null) setOnLongClickListener { onLongClick?.invoke(item); true }
             pressable()
         }
-        row.addView(ImageView(ctx).apply { setImageDrawable(item.icon) }, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)))
+        // ikon Geez Launcher sendiri di daftar aplikasi ikut beranimasi
+        val iconView: View = if (item.pkg == ctx.packageName) AnimatedLogoView(ctx)
+            else ImageView(ctx).apply { setImageDrawable(item.icon) }
+        row.addView(iconView, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)))
         row.addView(Ui.text(ctx, item.label, MR.style.TextAppearance_Material3_BodyLarge).apply {
             setPadding(16.dp(ctx), 0, 8.dp(ctx), 0); maxLines = 1
         }, LinearLayout.LayoutParams(0, -2, 1f))
