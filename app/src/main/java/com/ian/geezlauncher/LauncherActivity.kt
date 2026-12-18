@@ -226,7 +226,7 @@ class LauncherActivity : AppCompatActivity() {
                 continue
             }
             if (saved == null) GridPrefs.save(this, id, cell)
-            val hv = try { host.createView(this, id, info) as WidgetHostView } catch (e: Exception) {
+            val hv = try { host.createView(PlainContext(this), id, info) as WidgetHostView } catch (e: Exception) {
                 LogRecorder.d("Place", "createView GAGAL id=$id", e)
                 Toast.makeText(this, "Gagal memuat widget (${e.javaClass.simpleName})", Toast.LENGTH_SHORT).show()
                 continue

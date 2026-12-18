@@ -164,6 +164,24 @@ class WidgetHostView(ctx: Context) : AppWidgetHostView(ctx) {
     }
 }
 
+/**
+ * Context khusus untuk host widget. AppCompatActivity memasang "factory" pada LayoutInflater-nya yang
+ * mengganti ImageView/TextView menjadi AppCompatImageView/MaterialTextView. Factory itu ikut terbawa
+ * saat sistem meng-inflate RemoteViews milik aplikasi lain (yang tidak memakai tema AppCompat),
+ * sehingga widget gagal dimuat ("Tidak dapat menambahkan widget"). Context ini memberi inflater bersih.
+ */
+class PlainContext(base: Context) : android.content.ContextWrapper(base) {
+    private var inflater: android.view.LayoutInflater? = null
+
+    override fun getSystemService(name: String): Any? {
+        if (name == Context.LAYOUT_INFLATER_SERVICE) {
+            return inflater ?: android.view.LayoutInflater.from(baseContext.applicationContext)
+                .cloneInContext(this).also { inflater = it }
+        }
+        return super.getSystemService(name)
+    }
+}
+
 class GridHost(ctx: Context, hostId: Int) : AppWidgetHost(ctx, hostId) {
     override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView =
         WidgetHostView(context).also {
