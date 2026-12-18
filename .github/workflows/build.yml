@@ -3,49 +3,15 @@ name: Build APK
 on:
   workflow_dispatch:
 
+# Diperlukan agar job bisa membuat Release dan mengunggah APK ke dalamnya.
 permissions:
   contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v6
-
-      # Versi dihitung otomatis tiap build: release tertinggi di GitHub + 1 (1.2 -> 1.3 -> 1.4 ...).
-      # Jika versionName di repo sengaja dinaikkan lebih tinggi dari semua release, angka itu yang dipakai.
-      # versionName & versionCode ditulis ke build.gradle.kts SEBELUM build, jadi APK, tag, dan
-      # pemeriksa pembaruan di aplikasi selalu memakai angka yang sama.
-      - name: Tentukan versi baru
-        id: ver
-        run: |
-          set -e
-          CUR=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          if [ -z "$CUR" ]; then echo "::error::versionName tidak ditemukan di app/build.gradle.kts"; exit 1; fi
-          TOP=$(gh release list --limit 100 --json tagName -q '.[].tagName' | sed 's/^v//' | sort -V | tail -1)
-          echo "versionName di repo: $CUR | release tertinggi: ${TOP:-tidak ada}"
-
-          if [ -z "$TOP" ]; then
-            NEXT="$CUR"
-          else
-            HIGH=$(printf '%s\n%s\n' "$TOP" "$CUR" | sort -V | tail -1)
-            if [ "$HIGH" = "$CUR" ] && [ "$CUR" != "$TOP" ]; then
-              NEXT="$CUR"
-            else
-              NEXT=$(echo "$TOP" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
-            fi
-          fi
-
-          IFS=. read -r MA MI PA <<< "$NEXT"
-          CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
-          sed -i -E "s/versionName = \"[^\"]*\"/versionName = \"$NEXT\"/; s/versionCode = [0-9]+/versionCode = $CODE/" app/build.gradle.kts
-          grep -n "versionCode\|versionName" app/build.gradle.kts
-
-          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
-          echo "### Versi build: v$NEXT (versionCode $CODE)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@v5
         with:
@@ -72,62 +38,54 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: keytool -list -keystore app/keystore/release.jks -storepass "$KEYSTORE_PASSWORD" | grep -i "SHA-256\|SHA256\|Certificate fingerprint" || keytool -list -v -keystore app/keystore/release.jks -storepass "$KEYSTORE_PASSWORD" | grep "SHA256"
 
-      - name: Build Debug APK with Keystore Env
+      - name: Build Release APK with Keystore Env
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/app/keystore/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Verifikasi tanda tangan APK
         run: |
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/*.apk | grep -i "SHA-256\|Signer"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | grep -i "SHA-256\|Signer"
 
       - name: Cleanup Keystore
         if: always()
         run: rm -rf app/keystore
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v6
         with:
-          name: GeezLauncher-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: GeezLauncher-release
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Baca versi aplikasi
+        id: ver
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ -z "$VERSION" ]; then echo "::error::versionName tidak ditemukan di app/build.gradle.kts"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Siapkan APK untuk Release
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/*.apk "dist/GeezLauncher-v${{ steps.ver.outputs.version }}.apk"
+          cp app/build/outputs/apk/release/*.apk "dist/GeezLauncher-v${{ steps.ver.outputs.version }}.apk"
+          # checksum SHA-256 untuk verifikasi unduhan oleh pembaruan otomatis
+          (cd dist && sha256sum "GeezLauncher-v${{ steps.ver.outputs.version }}.apk" > "GeezLauncher-v${{ steps.ver.outputs.version }}.apk.sha256")
 
       - name: Publikasikan ke GitHub Release
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.ver.outputs.version }}
         run: |
-          set -e
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG sudah ada, APK diganti dengan build ini."
-            gh release upload "$TAG" dist/*.apk --clobber
-            gh release edit "$TAG" --latest --draft=false
+            echo "Release $TAG sudah ada, APK diganti dengan build terbaru."
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/*.apk \
+            gh release create "$TAG" dist/* \
               --target "$GITHUB_SHA" \
               --title "Geez Launcher $TAG" \
-              --generate-notes \
-              --latest
-          fi
-          URL=$(gh release view "$TAG" --json url -q .url)
-          echo "Release: $URL"
-          echo "### Release dipublikasikan: [$TAG]($URL)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Simpan kenaikan versi ke repo
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/build.gradle.kts
-          if git diff --cached --quiet; then
-            echo "Tidak ada perubahan versi untuk disimpan."
-          else
-            git commit -m "chore: versi ${{ steps.ver.outputs.version }}"
-            git push || echo "::warning::Gagal push kenaikan versi (branch dilindungi?). Rilis tetap berhasil."
+              --generate-notes
           fi
