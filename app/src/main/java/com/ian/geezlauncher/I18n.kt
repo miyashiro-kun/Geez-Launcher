@@ -202,6 +202,8 @@ object I18n {
         "tt.note" to r("Not Musik", "Not Musik", "音符", "Onpu", "Music Notes"),
         "tt.ecg" to r("Detak Jantung", "Detak Jantung", "心電図", "Shindenzu", "Heartbeat"),
         "tt.serpent" to r("Ular Sisik", "Ula Sisik", "ヘビ", "Hebi", "Snake"),
+        "tt.flag" to r("Bendera Api Bintang", "Gendera Geni Lintang", "星炎の旗", "Hoshi-honoo no hata", "Starflame Banner"),
+        "tt.slash" to r("Tebasan Bilah", "Tebasan Bilah", "斬撃", "Zangeki", "Blade Slash"),
         "upd.title" to r("Pembaruan", "Pembaruan", "アップデート", "Appudēto", "Updates"),
         "upd.current" to r("Versi terpasang v{0}", "Versi kapasang v{0}", "インストール済み v{0}", "Insutōru zumi v{0}", "Installed version v{0}"),
         "upd.uptodate" to r("Sudah versi terbaru (v{0})", "Wis versi paling anyar (v{0})", "最新バージョンです (v{0})", "Saishin bājon desu (v{0})", "You're up to date (v{0})"),
