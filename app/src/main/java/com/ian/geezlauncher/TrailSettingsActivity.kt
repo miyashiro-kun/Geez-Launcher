@@ -6,17 +6,18 @@ import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.card.MaterialCardView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
 
 /** Pilih gaya jejak: grid 2 kolom, tiap gaya punya pratinjau animasinya sendiri. */
 class TrailSettingsActivity : AppCompatActivity() {
@@ -36,24 +37,38 @@ class TrailSettingsActivity : AppCompatActivity() {
         val rows = ArrayList<LinearLayout>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
-        // Banner di paling atas (Astral Express + Sunbringer Flags): bisa digeser horizontal dan menempel (snap) per banner.
+        // Carousel Material 3: kartu aktif lebih lebar, kartu berikutnya mengintip di sisi kanan.
         val banners = listOf(TrailType.ASTEROID, TrailType.FLAG)
-        val bannerRow = LinearLayout(this)
         val screenW = resources.displayMetrics.widthPixels
-        val bannerW = ((screenW - 24.dp(this)) * (if (perRow > 2) 0.5f else 0.88f)).toInt()
-        val strip = LinearLayout(this)
-        for (t in banners) strip.addView(trailCard(t, 200), LinearLayout.LayoutParams(bannerW, -2).apply {
-            leftMargin = 4.dp(this@TrailSettingsActivity); rightMargin = 4.dp(this@TrailSettingsActivity)
-        })
-        val hsv = HorizontalScrollView(this).apply {
+        val carousel = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@TrailSettingsActivity, RecyclerView.HORIZONTAL, false)
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(strip)
+            clipToPadding = false
+            setPadding(8.dp(this@TrailSettingsActivity), 0, 28.dp(this@TrailSettingsActivity), 0)
+            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = banners.size
+
+                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                    val position = viewType
+                    val item = astralBanner(banners[position], 200)
+                    item.layoutParams = RecyclerView.LayoutParams(
+                        (screenW * if (position == 0) 0.66f else 0.56f).toInt(),
+                        200.dp(this@TrailSettingsActivity)
+                    ).apply {
+                        marginStart = 4.dp(this@TrailSettingsActivity)
+                        marginEnd = 8.dp(this@TrailSettingsActivity)
+                    }
+                    return object : RecyclerView.ViewHolder(item) {}
+                }
+
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+                override fun getItemViewType(position: Int) = position
+            }
         }
-        enableSnap(hsv, bannerW + 8.dp(this))
-        bannerRow.addView(hsv, Ui.lp(-1, -2))
-        col.addView(bannerRow, Ui.lp(-1, -2, b = 8.dp(this)))
-        rows.add(bannerRow)
+        PagerSnapHelper().attachToRecyclerView(carousel)
+        col.addView(carousel, Ui.lp(-1, 208.dp(this), b = 8.dp(this)))
+        rows.add(LinearLayout(this))
 
         for (pair in TrailType.values().filter { it !in banners }.chunked(perRow)) {
             val row = LinearLayout(this)
@@ -66,28 +81,6 @@ class TrailSettingsActivity : AppCompatActivity() {
             ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
         Ui.stagger(rows, 80L)
         refreshSelection()
-    }
-
-    /** Setelah geseran berhenti, tempelkan ke banner terdekat. */
-    private fun enableSnap(h: HorizontalScrollView, step: Int) {
-        var touching = false
-        val snap = Runnable {
-            if (!touching && step > 0) {
-                val target = Math.round(h.scrollX / step.toFloat()) * step
-                if (target != h.scrollX) h.smoothScrollTo(target, 0)
-            }
-        }
-        h.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { touching = true; h.removeCallbacks(snap) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; h.postDelayed(snap, 140L) }
-            }
-            false
-        }
-        h.setOnScrollChangeListener { _, _, _, _, _ ->
-            h.removeCallbacks(snap)
-            if (!touching) h.postDelayed(snap, 140L)
-        }
     }
 
     private fun trailCard(t: TrailType, previewHeightDp: Int = 120): View {
