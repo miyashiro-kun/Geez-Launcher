@@ -1,28 +1,148 @@
-# Geez Launcher
+<div align="center">
 
-Launcher Android tanpa ikon & tanpa drawer. Aplikasi dibuka dengan menggambar gestur di layar.
+# ✍️ Geez Launcher
 
-- Tekan-tahan di area kosong: Wallpaper, Widget, Pengaturan
-- Pengaturan -> "Daftarkan aplikasi": gambar gestur lalu pilih aplikasi. Gestur boleh multi-goresan (mis. "GT" = G 1 goresan + T 2 goresan = 3 goresan); tombol "Urungkan" menghapus goresan terakhir
-- Di layar utama: gambar goresan satu per satu; setelah jeda ~0,6 detik tanpa goresan baru, seluruhnya dikenali sebagai satu gestur. Jumlah & urutan goresan harus sama dengan saat didaftarkan
-- Daftar gestur (dengan gambar tinta) bisa dihapus di Pengaturan; ada slider toleransi
-- Ikon status/navigasi otomatis gelap/terang mengikuti wallpaper
+**Tanpa ikon. Tanpa drawer. Cukup gambar.**
 
-## Build
-Push ke GitHub -> tab Actions -> "Build APK" -> unduh artifact `GeezLauncher-debug`.
-Lokal: `gradle assembleDebug` (Gradle 8.9, JDK 17).
+Launcher Android minimalis yang membuka aplikasi lewat coretan gestur di layar utama,
+lengkap dengan 35 efek jejak animasi dan tampilan Material You.
 
-## Jejak gestur (Pengaturan -> Jejak gestur)
-Pratinjau langsung di kotak coba; pilih salah satu dari lima:
-1. Tinta Sumi - kuas hitam ala kaligrafi Jepang (tebal saat pelan, tipis saat cepat, ujung terangkat)
-2. Riak Air - riak melebar seperti menulis di permukaan air
-3. Cahaya Neon - garis bercahaya (bawaan)
-4. Bara Api - percikan bara naik dan berubah warna
-5. Kilau Bintang - bintang kecil berkelip
+![Android](https://img.shields.io/badge/Android-8.1%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)
+![Material 3](https://img.shields.io/badge/Material%203-Dynamic%20Color-6750A4?logo=materialdesign&logoColor=white)
+![License](https://img.shields.io/badge/License-GPLv3-blue)
 
-## UI
-Material Design 3 (library `com.google.android.material`): warna dinamis Material You di Android 12+,
-palet baseline di bawahnya, tema terang/gelap otomatis. Komponen: MaterialButton, MaterialCardView,
-BottomSheetDialog, Chip, Slider, TextInputLayout, MaterialAlertDialog. Ikon vektor Material Symbols,
-ikon aplikasi adaptive + monochrome (themed icon Android 13+), transisi layar & animasi masuk bergaya
-emphasized easing. Token warna diambil dari tema lewat `Ui.kt`.
+</div>
+
+---
+
+## ✨ Ide dasarnya
+
+Layar utama Geez kosong, hanya wallpaper dan widget pilihanmu. Mau buka WhatsApp? Gambar **W**.
+Mau buka kamera? Gambar lingkaran. Setiap aplikasi punya coretan sendiri yang kamu tentukan, boleh satu goresan atau beberapa.
+
+```mermaid
+flowchart LR
+    A[Gambar goresan<br/>di layar utama] --> B{Jeda ~0,6 dtk<br/>tanpa goresan baru?}
+    B -- belum --> A
+    B -- ya --> C[Coretan dinormalisasi<br/>dan dicocokkan]
+    C -- cocok --> D[Aplikasi terbuka 🚀]
+    C -- tidak cocok --> E[Edge light berkedip merah]
+```
+
+## 🎯 Fitur
+
+### Gestur
+- **Multi-goresan.** Contoh: `G` + `T` dihitung sebagai satu gestur. Jumlah dan urutan goresan harus sama dengan saat mendaftar.
+- **Daftarkan gestur** dengan kanvas khusus, tombol *Ulangi* dan *Urungkan goresan terakhir*, serta pemilih aplikasi dengan pencarian.
+- **Penolak gestur kembar.** Gestur yang terlalu mirip dengan milik aplikasi lain ditolak saat disimpan.
+- **Ketepatan gestur** bisa diatur: *Ketat*, *Seimbang*, atau *Longgar*.
+- **Jeda antar goresan** bisa diatur (0,3 sampai 1,5 detik).
+- **Gestur terdaftar** tampil sebagai kartu grid. Tiap kartu memutar ulang goresannya dengan gaya jejak pilihanmu, dan bisa dihapus dari situ.
+
+### 🌈 35 jejak gestur
+Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pemilihan.
+
+| | | | | |
+|---|---|---|---|---|
+| Tinta Sumi | Riak Air | Cahaya Neon *(bawaan)* | Bara Api | Kilau Bintang |
+| Aurora | Komet | Gelembung | Petir | Sakura |
+| Kunang-kunang | Hati | Piksel | Hujan Digital | Asap |
+| Salju | Kembang Api | Konfeti | Glitch | DNA Heliks |
+| Rasi Bintang | Jejak Kaki | Cipratan Cat | Sirkuit | Hujan |
+| Kristal Es | Orbit Planet | Pusaran | Cat Air | Kapur |
+| Equalizer | Kaca Retak | Pita Satin | Kupu-kupu | Sarang Lebah |
+
+### 🧩 Widget
+- Tekan-tahan layar kosong, pilih **Widget**, lalu tempatkan di grid.
+- Ukuran grid bisa diatur (3 sampai 5 kolom, 3 sampai 6 baris), plus latar semi-transparan di belakang widget.
+- Seret widget ke area hapus di dasar layar. Kubahnya semi transparan, membuka tutup tempat sampah saat didekati, dan berubah merah saat siap dilepas.
+
+### 🎨 Tampilan
+- **Material Design 3** dengan warna dinamis Material You (Android 12+), mode terang/gelap otomatis.
+- Ikon status bar dan navigasi menyesuaikan terang/gelap wallpaper secara otomatis.
+- **Gradasi bilah sistem** (atas/bawah) agar ikon tetap terbaca di wallpaper cerah, dengan ukuran dan kekuatan yang bisa diatur.
+- **Redupkan layar saat gestur** dengan fade lembut, kekuatan dan durasinya bisa diatur.
+- **Edge light.** Kedipan cahaya di tepi layar sebagai pengganti toast: warna berbeda untuk *gestur tidak dikenali* dan *gestur berhasil ditambahkan*.
+- Ikon adaptive + monochrome (themed icon Android 13+), serta transisi layar dengan emphasized easing.
+
+### 🛠️ Alat bantu
+- **Rekam log** untuk menelusuri masalah, bisa dibagikan atau disalin langsung dari Pengaturan.
+
+## ⚙️ Pengaturan
+
+Tekan-tahan layar kosong → **Pengaturan**. Menu dibagi tiga tab yang bisa digeser:
+
+| Tab | Isi |
+|---|---|
+| **Gestur** | Jejak gestur · Gestur terdaftar · Ketepatan · Jeda antar goresan |
+| **Tampilan** | Tata letak widget · Redupkan layar · Gradasi bilah sistem · Edge light |
+| **Sistem** | Rekam log · Semua aplikasi · Jadikan launcher default |
+
+## 🚀 Memulai
+
+1. Pasang APK, lalu tekan tombol Home dan pilih **Geez Launcher** (*Selalu*).
+2. Tekan-tahan layar kosong → **Pengaturan** → **Gestur terdaftar** → **Daftarkan gestur**.
+3. Gambar coretanmu, pilih aplikasinya, lalu simpan.
+4. Kembali ke layar utama dan gambar coretan itu.
+
+> 💡 **Tips:** gambar yang agak besar dan khas lebih mudah dikenali. Coretan yang terlalu pendek akan ditolak.
+> Gestur banyak goresan sering terpotong? Perpanjang *Jeda antar goresan*.
+
+## 🏗️ Build
+
+### Lewat GitHub Actions (disarankan)
+
+Workflow `Build APK` menandatangani APK dengan keystore tetap, supaya setiap build bisa menimpa versi yang sudah terpasang.
+
+1. Buat keystore sekali saja:
+   ```bash
+   keytool -genkeypair -v -keystore release.jks -alias geez \
+     -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 release.jks   # salin hasilnya
+   ```
+2. Di repo: **Settings → Secrets and variables → Actions**, tambahkan:
+
+   | Secret | Isi |
+   |---|---|
+   | `KEYSTORE_BASE64` | hasil `base64` dari `release.jks` |
+   | `KEYSTORE_PASSWORD` | password keystore |
+   | `KEY_ALIAS` | alias kunci (contoh: `geez`) |
+   | `KEY_PASSWORD` | password kunci |
+
+3. Buka tab **Actions → Build APK → Run workflow**, lalu unduh artifact `GeezLauncher-debug`.
+
+### Lokal
+
+Butuh JDK 17 dan Gradle 8.9:
+
+```bash
+gradle assembleDebug
+```
+
+APK ada di `app/build/outputs/apk/debug/`. Tanpa variabel keystore, build lokal memakai debug keystore bawaan Android.
+
+## 🗂️ Struktur kode
+
+Semua kode ada di `app/src/main/java/com/ian/geezlauncher/`.
+
+| File | Tugas |
+|---|---|
+| `LauncherActivity` | Layar utama, menu tekan-tahan, widget, area hapus |
+| `GestureLayer` · `GestureRecognizer` · `GestureStore` | Menangkap goresan, mengenali, dan menyimpan gestur |
+| `RegisterGestureActivity` · `RegisteredGesturesActivity` | Mendaftarkan gestur dan melihat/mengelolanya |
+| `Trails` · `TrailPreviewView` · `TrailSettingsActivity` | 35 efek jejak dan pratinjaunya |
+| `WidgetGrid` · `WidgetPicker` · `TrashView` | Grid widget, pemilih widget, dan area hapus |
+| `SettingsActivity` | Pengaturan bertab |
+| `Scrim` · `EdgeFlashView` | Gradasi bilah sistem, redup layar, dan edge light |
+| `Ui` | Pembantu Material 3: warna tema, tombol, kartu, sheet, animasi |
+| `LogRecorder` | Perekam log |
+
+## 📋 Persyaratan
+
+- Android 8.1 (API 27) atau lebih baru
+- Target SDK 34
+
+## 📄 Lisensi
+
+Dirilis di bawah [GNU GPL v3](LICENSE).
