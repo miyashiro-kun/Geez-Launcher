@@ -76,14 +76,31 @@ jobs:
       - name: Publikasikan ke GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: v${{ steps.ver.outputs.version }}
         run: |
+          set -e
+          # Tag tertinggi yang sudah ada. Jika lebih tinggi dari versi build ini, APK akan masuk ke
+          # release yang lebih rendah (tidak tampil paling atas / bukan Latest), jadi hentikan dengan pesan jelas.
+          TOP=$(gh release list --limit 100 --json tagName -q '.[].tagName' | sort -V | tail -1)
+          echo "Versi build: $TAG | Release tertinggi saat ini: ${TOP:-tidak ada}"
+          if [ -n "$TOP" ] && [ "$(printf '%s\n%s\n' "$TOP" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then
+            echo "::error::Release $TOP lebih tinggi dari $TAG. Naikkan versionName (dan versionCode) di app/build.gradle.kts lalu jalankan ulang."
+            exit 1
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG sudah ada, APK diganti dengan build terbaru."
             gh release upload "$TAG" dist/*.apk --clobber
+            gh release edit "$TAG" --latest --draft=false
           else
             gh release create "$TAG" dist/*.apk \
               --target "$GITHUB_SHA" \
               --title "Geez Launcher $TAG" \
-              --generate-notes
+              --generate-notes \
+              --latest
           fi
+
+          URL=$(gh release view "$TAG" --json url -q .url)
+          echo "Release: $URL"
+          echo "### Release dipublikasikan: [$TAG]($URL)" >> "$GITHUB_STEP_SUMMARY"
