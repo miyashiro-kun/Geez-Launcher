@@ -22,6 +22,25 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Tentukan versi baru
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(grep -oP '^BASE_VERSION=\K[0-9.]+' gradle.properties || true)
+          if [ -z "$BASE" ]; then echo "::error::BASE_VERSION tidak ditemukan di gradle.properties"; exit 1; fi
+          # rilis terakhir di GitHub (hanya tag berbentuk vX.Y atau vX.Y.Z)
+          LAST=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | sed 's/^v//' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -1 || true)
+          if [ -z "$LAST" ]; then
+            VERSION="$BASE"
+          else
+            NEXT="${LAST%.*}.$(( ${LAST##*.} + 1 ))"
+            # pakai yang lebih tinggi: versi berikutnya, atau BASE_VERSION bila sengaja dinaikkan
+            VERSION=$(printf '%s\n%s\n' "$BASE" "$NEXT" | sort -V | tail -1)
+          fi
+          echo "Rilis terakhir: ${LAST:-tidak ada} -> versi baru: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Decode Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -40,6 +59,7 @@ jobs:
 
       - name: Build Release APK with Keystore Env
         env:
+          VERSION_NAME: ${{ steps.ver.outputs.version }}
           KEYSTORE_PATH: ${{ github.workspace }}/app/keystore/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -60,13 +80,6 @@ jobs:
         with:
           name: GeezLauncher-release
           path: app/build/outputs/apk/release/*.apk
-
-      - name: Baca versi aplikasi
-        id: ver
-        run: |
-          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          if [ -z "$VERSION" ]; then echo "::error::versionName tidak ditemukan di app/build.gradle.kts"; exit 1; fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Siapkan APK untuk Release
         run: |
