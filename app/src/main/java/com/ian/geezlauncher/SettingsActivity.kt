@@ -30,6 +30,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var gestureCard: MaterialCardView
     private lateinit var trailCard: MaterialCardView
     private lateinit var flash: EdgeFlashView
+    private lateinit var pager: ViewPager2
 
     private val MaterialCardView.body: LinearLayout get() = getChildAt(0) as LinearLayout
 
@@ -47,16 +48,33 @@ class SettingsActivity : AppCompatActivity() {
             I18n.t("tab.display") to listOf(gridCard(), dimCard(), scrimCard(), edgeCard()),
             I18n.t("tab.system") to listOf(languageCard(), logCard(), systemCard(), aboutCard()))
 
+        val land = isLandscape()
         val pages = tabs.map { (_, cards) ->
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(16.dp(context), 8.dp(context), 16.dp(context), 32.dp(context))
+            val content: View = if (land) {
+                // Landscape: kartu tiap tab dibagi dua kolom, kiri dan kanan (selang-seling agar tinggi seimbang).
+                val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                cards.forEachIndexed { i, c ->
+                    (if (i % 2 == 0) left else right).addView(c, Ui.lp(-1, -2, b = 12.dp(this)))
+                }
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    isBaselineAligned = false
+                    setPadding(16.dp(context), 8.dp(context), 16.dp(context), 32.dp(context))
+                    addView(left, Ui.lp(0, -2, 1f, r = 6.dp(context)))
+                    addView(right, Ui.lp(0, -2, 1f, l = 6.dp(context)))
+                }
+            } else {
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(16.dp(context), 8.dp(context), 16.dp(context), 32.dp(context))
+                    for (c in cards) addView(c, Ui.lp(-1, -2, b = 12.dp(context)))
+                }
             }
-            for (c in cards) col.addView(c, Ui.lp(-1, -2, b = 12.dp(this)))
-            ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) } as View
+            ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) } as View
         }
 
-        val pager = ViewPager2(this).apply {
+        pager = ViewPager2(this).apply {
             adapter = PageAdapter(pages)
             offscreenPageLimit = pages.size
         }
@@ -78,7 +96,15 @@ class SettingsActivity : AppCompatActivity() {
                 android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(flash, android.widget.FrameLayout.LayoutParams(-1, -1))
         })
-        Ui.stagger(tabs[0].second, 90L)
+        // tetap di tab yang sama setelah layar diputar
+        val startTab = savedInstanceState?.getInt("tab", 0) ?: 0
+        if (startTab in tabs.indices && startTab != 0) pager.setCurrentItem(startTab, false)
+        else Ui.stagger(tabs[0].second, 90L)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::pager.isInitialized) outState.putInt("tab", pager.currentItem)
     }
 
     /** Tiap tab = satu halaman yang sudah jadi; ViewPager2 hanya menggesernya. */

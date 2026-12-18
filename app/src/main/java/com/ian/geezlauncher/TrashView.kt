@@ -2,6 +2,7 @@ package com.ian.geezlauncher
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -16,12 +17,15 @@ import kotlin.math.sin
 /**
  * Area hapus: kubah hitam lebar dan landai di dasar layar dengan ikon tempat sampah putih.
  * Tutup tempat sampah terbuka makin lebar saat widget mendekat; di atasnya ikon membesar dan bergoyang.
+ * Mode [side] (landscape): kubah berdiri di tepi kanan layar, melengkung ke kiri.
  */
 class TrashView(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val hitR = 100f * d
     private val farR = 220f * d
 
+    /** true = menempel di tepi kanan (landscape), false = di dasar layar (portrait). */
+    var side = false
     var over = false
         private set
     private var prox = 0f
@@ -34,9 +38,13 @@ class TrashView(ctx: Context) : View(ctx) {
     private val dome = Path()
     private val body = Path()
     private val rect = RectF()
+    private val flip = Matrix().apply { setValues(floatArrayOf(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)) }
 
-    private val cx get() = width / 2f
-    private val cy get() = height * 0.52f
+    private val cx get() = if (side) width * 0.52f else width / 2f
+    private val cy get() = if (side) height / 2f else height * 0.52f
+
+    /** Jarak geser agar view sepenuhnya di luar layar. */
+    private fun offscreen() = (if (side) width else height).toFloat().coerceAtLeast(160f * d)
 
     init { visibility = GONE }
 
@@ -44,14 +52,21 @@ class TrashView(ctx: Context) : View(ctx) {
         visibility = VISIBLE
         over = false; prox = 0f; curP = 0f; curO = 0f
         animate().cancel()
-        translationY = height.toFloat().coerceAtLeast(160f * d)
-        animate().translationY(0f).setDuration(320).setInterpolator(Ui.EMPHASIZED).start()
+        translationX = 0f; translationY = 0f
+        if (side) {
+            translationX = offscreen()
+            animate().translationX(0f).setDuration(320).setInterpolator(Ui.EMPHASIZED).start()
+        } else {
+            translationY = offscreen()
+            animate().translationY(0f).setDuration(320).setInterpolator(Ui.EMPHASIZED).start()
+        }
         postInvalidateOnAnimation()
     }
 
     fun hide() {
         animate().cancel()
-        animate().translationY(height.toFloat().coerceAtLeast(160f * d)).setDuration(220).withEndAction { visibility = GONE }.start()
+        val a = if (side) animate().translationX(offscreen()) else animate().translationY(offscreen())
+        a.setDuration(220).withEndAction { visibility = GONE }.start()
     }
 
     /** Beri posisi jari (koordinat layar). */
@@ -62,7 +77,8 @@ class TrashView(ctx: Context) : View(ctx) {
         val ly = rawY - p[1]
         val dist = hypot(lx - cx, ly - cy)
         val was = over
-        over = dist <= hitR || (ly >= cy && abs(lx - cx) <= hitR * 1.5f)   // juga saat jari di dalam kubah
+        val inside = if (side) lx >= cx && abs(ly - cy) <= hitR * 1.5f else ly >= cy && abs(lx - cx) <= hitR * 1.5f
+        over = dist <= hitR || inside   // juga saat jari di dalam kubah
         prox = (1f - (dist - hitR) / (farR - hitR)).coerceIn(0f, 1f)
         if (over && !was) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         postInvalidateOnAnimation()
@@ -74,8 +90,9 @@ class TrashView(ctx: Context) : View(ctx) {
         curP += (tp - curP) * 0.25f
         curO += (to - curO) * 0.25f
 
-        val w = width.toFloat()
-        val h = height.toFloat()
+        // Dalam mode samping, kubah digambar seperti biasa lalu dicerminkan (x<->y) ke tepi kanan.
+        val w = (if (side) height else width).toFloat()
+        val h = (if (side) width else height).toFloat()
         val edge = h * 0.16f
         val peak = 1f
         val back = ColorUtils.blendARGB(0xFF000000.toInt(), 0xFF8E1B14.toInt(), curO.coerceIn(0f, 1f))
@@ -85,7 +102,9 @@ class TrashView(ctx: Context) : View(ctx) {
         dome.quadTo(w / 2f, 2f * peak - edge, w, edge)
         dome.lineTo(w, h); dome.lineTo(0f, h); dome.close()
         bg.color = ColorUtils.setAlphaComponent(back, 0x99)   // semi transparan; lubang ikon tetap pakai `back` solid
+        if (side) { c.save(); c.concat(flip) }
         c.drawPath(dome, bg)
+        if (side) c.restore()
 
         // ikon tempat sampah
         val s = d * 1.75f * (1f + 0.18f * curP + 0.08f * curO)

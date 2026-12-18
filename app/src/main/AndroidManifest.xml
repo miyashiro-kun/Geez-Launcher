@@ -28,7 +28,6 @@
             android:stateNotNeeded="true"
             android:excludeFromRecents="true"
             android:resizeableActivity="false"
-            android:screenOrientation="portrait"
             android:theme="@style/LauncherTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

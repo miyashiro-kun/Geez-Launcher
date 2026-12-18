@@ -11,8 +11,8 @@ android {
         applicationId = "com.ian.geezlauncher"
         minSdk = 27
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     // Tanda tangan tetap dari keystore (env diisi oleh GitHub Actions).
     // Tanpa ini Gradle memakai debug.keystore acak milik tiap runner,

@@ -23,10 +23,11 @@ class TrailSettingsActivity : AppCompatActivity() {
             setPadding(12.dp(context), 4.dp(context), 12.dp(context), 32.dp(context))
         }
         val rows = ArrayList<LinearLayout>()
-        for (pair in TrailType.values().toList().chunked(2)) {
+        val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
+        for (pair in TrailType.values().toList().chunked(perRow)) {
             val row = LinearLayout(this)
             for (t in pair) row.addView(trailCard(t), Ui.lp(0, -1, 1f, l = 4.dp(this), r = 4.dp(this)))
-            if (pair.size == 1) row.addView(android.view.View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this)))
+            repeat(perRow - pair.size) { row.addView(android.view.View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this))) }
             col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
             rows.add(row)
         }

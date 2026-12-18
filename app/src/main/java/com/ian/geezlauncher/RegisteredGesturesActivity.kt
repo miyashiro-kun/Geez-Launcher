@@ -56,10 +56,11 @@ class RegisteredGesturesActivity : AppCompatActivity() {
             rows.add(empty)
         }
 
-        for (pair in items.chunked(2)) {
+        val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
+        for (pair in items.chunked(perRow)) {
             val row = LinearLayout(this)
             for (e in pair) row.addView(gestureCard(e), Ui.lp(0, -2, 1f, l = 4.dp(this), r = 4.dp(this)))
-            if (pair.size == 1) row.addView(View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this)))
+            repeat(perRow - pair.size) { row.addView(View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this))) }
             col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
             rows.add(row)
         }

@@ -44,6 +44,8 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var edgeFlash: EdgeFlashView
     private lateinit var scrim: ScrimView
     private lateinit var ghost: View
+    /** Landscape: widget disembunyikan, tempat sampah (arc) pindah ke kanan. */
+    private var land = false
     private var selId = -1
     private var selView: WidgetHostView? = null
     private var pendingId = -1
@@ -51,6 +53,7 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        land = isLandscape()
         store = GestureStore(this)
         LogRecorder.init(this)
         suggestWallpaperSize()
@@ -64,7 +67,7 @@ class LauncherActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
         grid = WidgetGrid(this)
-        trash = TrashView(this)
+        trash = TrashView(this).apply { side = land }
         val d = resources.displayMetrics.density
         handle = View(this).apply {
             visibility = View.GONE
@@ -87,7 +90,9 @@ class LauncherActivity : AppCompatActivity() {
         layer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         layer.addView(ghost, FrameLayout.LayoutParams(0, 0))
         layer.addView(handle, FrameLayout.LayoutParams(HANDLE.dp(this), HANDLE.dp(this)))
-        layer.addView(trash, FrameLayout.LayoutParams(-1, 200.dp(this), Gravity.BOTTOM))
+        layer.addView(trash,
+            if (land) FrameLayout.LayoutParams(200.dp(this), -1, Gravity.END)
+            else FrameLayout.LayoutParams(-1, 200.dp(this), Gravity.BOTTOM))
         setupResizeHandle()
         edgeFlash = EdgeFlashView(this)
         layer.addView(edgeFlash, FrameLayout.LayoutParams(-1, -1))
@@ -95,8 +100,8 @@ class LauncherActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(layer) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            grid.setPadding(12.dp(this), b.top + 8.dp(this), 12.dp(this), b.bottom + 8.dp(this))
-            trash.setPadding(0, 0, 0, b.bottom)
+            grid.setPadding(b.left + 12.dp(this), b.top + 8.dp(this), b.right + 12.dp(this), b.bottom + 8.dp(this))
+            if (land) trash.setPadding(0, 0, b.right, 0) else trash.setPadding(0, 0, 0, b.bottom)
             insets
         }
 
@@ -154,7 +159,9 @@ class LauncherActivity : AppCompatActivity() {
         try {
             val dm = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealMetrics(dm)
-            WallpaperManager.getInstance(this).suggestDesiredDimensions(dm.widthPixels, dm.heightPixels)
+            // selalu ukuran portrait, supaya memutar layar tidak mengubah potongan wallpaper
+            WallpaperManager.getInstance(this).suggestDesiredDimensions(
+                minOf(dm.widthPixels, dm.heightPixels), maxOf(dm.widthPixels, dm.heightPixels))
         } catch (e: Exception) { LogRecorder.d("Wallpaper", "gagal suggestDesiredDimensions", e) }
     }
 
@@ -186,9 +193,10 @@ class LauncherActivity : AppCompatActivity() {
         Ui.sheet(this) { col, dismiss ->
             col.addView(Ui.headline(this, I18n.t("menu.title")), Ui.lp(-1, -2, b = 20.dp(this)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val tiles = listOf<View>(
+            val tiles = listOfNotNull<View>(
                 Ui.tile(this, R.drawable.ic_wallpaper, I18n.t("menu.wallpaper")) { dismiss(); openWallpaper() },
-                Ui.tile(this, R.drawable.ic_widgets, I18n.t("menu.widget")) { dismiss(); showWidgetSheet() },
+                // widget tidak tampil di landscape, jadi menu widget juga disembunyikan
+                if (land) null else Ui.tile(this, R.drawable.ic_widgets, I18n.t("menu.widget")) { dismiss(); showWidgetSheet() },
                 Ui.tile(this, R.drawable.ic_settings, I18n.t("menu.settings")) { dismiss(); startActivity(Intent(this, SettingsActivity::class.java)) }
             )
             for (t in tiles) row.addView(t, Ui.lp(0, -2, 1f))
@@ -216,6 +224,14 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun loadWidgets() {
         deselect()
+        grid.removeAllViews()
+        if (land) {
+            // Landscape: widget disembunyikan (data & posisinya tetap tersimpan untuk portrait).
+            // Jangan panggil placeWidgets(): ia menunggu grid berukuran > 0 dan grid ini GONE.
+            grid.visibility = View.GONE
+            return
+        }
+        grid.visibility = View.VISIBLE
         grid.cols = GridPrefs.cols(this)
         grid.rows = GridPrefs.rows(this)
         grid.removeAllViews()

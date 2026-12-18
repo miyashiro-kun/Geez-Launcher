@@ -222,8 +222,8 @@ object Ui {
         root.addView(header, lp(-1, -2))
         root.addView(content, lp(-1, 0, 1f))
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
-            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(0, b.top, 0, b.bottom)
+            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
             ins
         }
         stagger(listOf(header), 0)

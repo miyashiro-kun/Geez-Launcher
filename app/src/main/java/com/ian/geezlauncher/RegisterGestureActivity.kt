@@ -2,6 +2,7 @@ package com.ian.geezlauncher
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -32,15 +33,20 @@ class RegisterGestureActivity : AppCompatActivity() {
         presetPkg = intent.getStringExtra(EXTRA_PKG)
         presetLabel = intent.getStringExtra(EXTRA_LABEL)
 
+        val land = isLandscape()
         val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             setPadding(16.dp(context), 4.dp(context), 16.dp(context), 16.dp(context))
         }
         canvas = GestureCanvasView(this)
-        col.addView(canvas, Ui.lp(-1, 0, 1f, b = 12.dp(this)))
+        if (land) col.addView(canvas, Ui.lp(0, -1, 1f, r = 16.dp(this)))
+        else col.addView(canvas, Ui.lp(-1, 0, 1f, b = 12.dp(this)))
 
         status = Ui.muted(this, "").apply { setPadding(8.dp(context), 0, 8.dp(context), 12.dp(context)) }
-        col.addView(status)
+        // landscape: status + tombol ditaruh di kolom kanan
+        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        if (land) col.addView(side, Ui.lp(280.dp(this), -1)) else col.addView(status)
+        if (land) side.addView(status)
 
         val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         row.addView(Ui.iconButton(this, R.drawable.ic_refresh, I18n.t("reg.reset"), tonal = true) { canvas.clear() },
@@ -50,7 +56,7 @@ class RegisterGestureActivity : AppCompatActivity() {
         saveBtn = Ui.button(this, if (presetPkg != null) I18n.t("reg.save") else I18n.t("reg.pick"),
             Ui.Btn.FILLED, R.drawable.ic_add) { onSave() }
         row.addView(saveBtn, Ui.lp(0, -2, 1f))
-        col.addView(row)
+        if (land) side.addView(row) else col.addView(row)
 
         canvas.onChanged = { refreshState() }
         refreshState()
