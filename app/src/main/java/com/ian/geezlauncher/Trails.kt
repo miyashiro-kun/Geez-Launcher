@@ -2357,24 +2357,38 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val ice = 0xFFB9E9FF.toInt()
         val globalAlpha = fade(now)
 
-        // Setiap ruas memudar berdasarkan umur titik akhirnya. Saat jari bergerak,
-        // ruas yang lebih dulu dibuat (mis. di kiri) menghilang lebih dulu; panjang
-        // ekor yang terlihat otomatis mengikuti kecepatan gerakan jari.
+        // Garis berbentuk pita meruncing: ungu dan tipis di ujung ekor,
+        // lalu makin tebal dan berubah menjadi kuning mendekati ujung jari.
+        // Umur tiap ruas tetap dihitung sendiri agar ekor memudar mengikuti laju gerak.
         val lineLifeMs = 900f
+        val tailPurple = 0xFF9B55FF.toInt()
+        val fingerYellow = 0xFFFFF000.toInt()
         if (globalAlpha > 0f) {
             for (stroke in strokes) {
                 val pts = stroke.pts
-                for (k in 1 until pts.size) {
+                if (pts.size < 2) continue
+                val firstVisible = pts.indexOfFirst { (now - it.t).coerceAtLeast(0L) < lineLifeMs.toLong() }
+                if (firstVisible < 0) continue
+                val start = maxOf(1, firstVisible)
+                val span = (pts.lastIndex - start).coerceAtLeast(1).toFloat()
+                for (k in start..pts.lastIndex) {
                     val p = pts[k - 1]
                     val q = pts[k]
                     val age = (now - q.t).coerceAtLeast(0L).toFloat()
                     val segmentAlpha = (1f - age / lineLifeMs).coerceIn(0f, 1f) * globalAlpha
                     if (segmentAlpha <= 0.005f) continue
-                    line.strokeWidth = 2.0f * d
-                    line.color = withAlpha(gold, 0.34f * segmentAlpha)
+
+                    // 0 = ekor/ungu/runcing, 1 = dekat jari/kuning/tebal.
+                    val along = ((k - start + 0.5f) / span).coerceIn(0f, 1f)
+                    val eased = along * along * (3f - 2f * along)
+                    val color = mix(tailPurple, fingerYellow, eased)
+                    val width = (0.28f + 3.05f * eased) * d
+
+                    line.strokeWidth = width * 2.15f
+                    line.color = withAlpha(color, 0.20f * segmentAlpha)
                     c.drawLine(p.x, p.y, q.x, q.y, line)
-                    line.strokeWidth = 1.15f * d
-                    line.color = withAlpha(hot, 0.92f * segmentAlpha)
+                    line.strokeWidth = width
+                    line.color = withAlpha(color, 0.96f * segmentAlpha)
                     c.drawLine(p.x, p.y, q.x, q.y, line)
                 }
             }
