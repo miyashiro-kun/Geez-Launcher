@@ -195,6 +195,7 @@ object I18n {
         "tt.ribbon" to r("Pita Satin", "Pita Satin", "サテンリボン", "Saten ribon", "Satin Ribbon"),
         "tt.butterfly" to r("Kupu-kupu", "Kupu-kupu", "蝶", "Chō", "Butterflies"),
         "tt.hex" to r("Sarang Lebah", "Sarang Tawon", "ハニカム", "Hanikamu", "Honeycomb"),
+        "tt.waterflow" to r("Aliran Air", "Aliran Banyu", "水の流れ", "Mizu no nagare", "Water Flow"),
         "upd.title" to r("Pembaruan", "Pembaruan", "アップデート", "Appudēto", "Updates"),
         "upd.current" to r("Versi terpasang v{0}", "Versi kapasang v{0}", "インストール済み v{0}", "Insutōru zumi v{0}", "Installed version v{0}"),
         "upd.uptodate" to r("Sudah versi terbaru (v{0})", "Wis versi paling anyar (v{0})", "最新バージョンです (v{0})", "Saishin bājon desu (v{0})", "You're up to date (v{0})"),
