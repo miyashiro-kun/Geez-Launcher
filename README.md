@@ -66,7 +66,7 @@ Efek visual saat kamu menggambar, dengan pratinjau animasi langsung di layar pem
 - **Edge light.** Kedipan cahaya di tepi layar sebagai pengganti toast: warna berbeda untuk *gestur tidak dikenali* dan *gestur berhasil ditambahkan*.
 - Ikon adaptive + monochrome (themed icon Android 13+), serta transisi layar dengan emphasized easing.
 
-[![Tampilan aplikasi](assets/screenshot.png)](https://github.com/miyashiro-kun/Ss-galery-/blob/main/Screenshot_20261218_132210.jpg)
+![Tampilan]([https://github.com](https://github.com/miyashiro-kun/Ss-galery-/blob/main/Screenshot_20261218_132210.jpg))
 
 ### 🌐 Bahasa
 Pilih di **Pengaturan → Sistem → Bahasa** (paling atas), berlaku langsung tanpa restart manual:
