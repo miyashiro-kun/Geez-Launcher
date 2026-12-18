@@ -2264,23 +2264,29 @@ class AsteroidTrail(d: Float) : Trail(d) {
     private var lastY = 0f
     private var dirX = 1f
     private var dirY = 0f
-    private val window = 10000L
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
-    private fun spawnRock(x: Float, y: Float) {
-        if (rocks.size >= 150) return
+    // Dorongan selalu dominan ke belakang arah gerakan; sebaran samping hanya variasi.
+    private fun exhaustDirection(side: Float, lateral: Float): Pair<Float, Float> {
         val nx = -dirY
         val ny = dirX
-        val up = if (ny < 0f) 1f else -1f
-        val sgn = if (rnd() < 0.68f) up else -up
-        val push = (12f + rnd() * 55f) * d
-        val back = (8f + rnd() * 40f) * d
+        val bx = -dirX * 0.92f + nx * side * lateral
+        val by = -dirY * 0.92f + ny * side * lateral
+        val len = hypot(bx, by).coerceAtLeast(0.001f)
+        return Pair(bx / len, by / len)
+    }
+
+    private fun spawnRock(x: Float, y: Float) {
+        if (rocks.size >= 150) return
+        val side = if (rnd() < 0.5f) -1f else 1f
+        val (vxDir, vyDir) = exhaustDirection(side, 0.25f + rnd() * 0.55f)
+        val speed = (18f + rnd() * 58f) * d
         val shapes = AsteroidShapes.all.size
         rocks.add(Rock(
             x + (rnd() - 0.5f) * 5f * d, y + (rnd() - 0.5f) * 5f * d,
-            nx * sgn * push - dirX * back, ny * sgn * push - dirY * back,
+            vxDir * speed, vyDir * speed,
             (1.6f + rnd() * rnd() * 4.4f) * d,
             rnd() * 360f, (rnd() - 0.5f) * 260f,
             (rnd() * shapes).toInt().coerceAtMost(shapes - 1), 1300f + rnd() * 1500f
@@ -2289,21 +2295,18 @@ class AsteroidTrail(d: Float) : Trail(d) {
 
     private fun spawnGrain(x: Float, y: Float) {
         if (grains.size >= 1800) return
-        val nx = -dirY
-        val ny = dirX
         val side = if (rnd() < 0.5f) -1f else 1f
-        val spreadAngle = (rnd() - 0.5f) * 0.9f
-        val sx = (nx * side * cos(spreadAngle) - dirX * sin(spreadAngle))
-        val sy = (ny * side * cos(spreadAngle) - dirY * sin(spreadAngle))
-        val back = (7f + rnd() * 24f) * d
+        val lateral = 0.18f + rnd() * 0.72f
+        val (sx, sy) = exhaustDirection(side, lateral)
+        val back = (12f + rnd() * 30f) * d
         grains.add(Grain(
             x + (rnd() - 0.5f) * 1.8f * d,
             y + (rnd() - 0.5f) * 1.8f * d,
-            -dirX * back + (rnd() - 0.5f) * 5f * d,
-            -dirY * back + (rnd() - 0.5f) * 5f * d,
+            -dirX * back + (rnd() - 0.5f) * 4f * d,
+            -dirY * back + (rnd() - 0.5f) * 4f * d,
             sx, sy,
-            (18f + rnd() * 48f) * d,
-            180f + rnd() * 420f,
+            (15f + rnd() * 42f) * d,
+            120f + rnd() * 300f,
             (0.45f + rnd() * 1.65f) * d,
             2100f + rnd() * 1300f
         ))
@@ -2312,8 +2315,8 @@ class AsteroidTrail(d: Float) : Trail(d) {
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) {
             lastX = x; lastY = y
-            val a = rnd() * 6.2832f
-            dirX = cos(a); dirY = sin(a)
+            // Arah awal netral; arah sebenarnya diperbarui begitu jari mulai bergerak.
+            dirX = 0f; dirY = -1f
             repeat(4) { spawnRock(x, y) }
             repeat(8) { spawnGrain(x, y) }
             return
@@ -2322,8 +2325,10 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val dy = y - lastY
         val dist = hypot(dx, dy)
         if (dist < 3f * d) return
-        dirX = dirX * 0.35f + dx / dist * 0.65f
-        dirY = dirY * 0.35f + dy / dist * 0.65f
+        val targetX = dx / dist
+        val targetY = dy / dist
+        dirX = dirX * 0.25f + targetX * 0.75f
+        dirY = dirY * 0.25f + targetY * 0.75f
         val nl = hypot(dirX, dirY).coerceAtLeast(0.001f)
         dirX /= nl; dirY /= nl
         val steps = min(18, (dist / (2.5f * d)).toInt()).coerceAtLeast(1)
@@ -2349,55 +2354,52 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val ice = 0xFFB9E9FF.toInt()
         val globalAlpha = fade(now)
 
-        // Inti garis tetap rapat. Segmen lama meredup bertahap, bukan dipotong sekaligus.
+        // Garis utama digambar dari seluruh titik sentuhan, bukan dibatasi window waktu.
+        // Karena itu garis tetap utuh selama jari ditahan dan ikut fade setelah dilepas.
         if (globalAlpha > 0f) {
-            eachRecent(now, window) { p, q, k ->
-                val ageAlpha = (0.28f + 0.72f * k.pow(0.55f))
-                line.strokeWidth = (0.65f + 2.0f * k) * d
-                line.color = withAlpha(gold, 0.34f * ageAlpha * globalAlpha)
-                c.drawLine(p.x, p.y, q.x, q.y, line)
-                line.strokeWidth = (0.4f + 0.9f * k) * d
-                line.color = withAlpha(hot, 0.78f * ageAlpha * globalAlpha)
-                c.drawLine(p.x, p.y, q.x, q.y, line)
+            for (stroke in strokes) {
+                val pts = stroke.pts
+                for (k in 1 until pts.size) {
+                    val p = pts[k - 1]
+                    val q = pts[k]
+                    line.strokeWidth = 2.0f * d
+                    line.color = withAlpha(gold, 0.34f * globalAlpha)
+                    c.drawLine(p.x, p.y, q.x, q.y, line)
+                    line.strokeWidth = 1.15f * d
+                    line.color = withAlpha(hot, 0.92f * globalAlpha)
+                    c.drawLine(p.x, p.y, q.x, q.y, line)
+                }
             }
         }
 
         val sec = dt / 1000f
-
-        // Setiap butir punya waktu tunda sendiri. Butir yang lahir lebih dulu
-        // mulai menyebar lebih dulu; butir baru tetap rapat di dekat garis.
         var j = grains.size - 1
         while (j >= 0) {
             val g = grains[j]
             g.age += dt
-            if (g.age >= g.life) {
-                grains.removeAt(j); j--; continue
-            }
+            if (g.age >= g.life) { grains.removeAt(j); j--; continue }
 
             val spreadProgress = ((g.age - g.spreadDelay) / 520f).coerceIn(0f, 1f)
             val spreadEase = spreadProgress * spreadProgress * (3f - 2f * spreadProgress)
             g.vx += g.spreadX * g.spreadSpeed * spreadEase * sec
             g.vy += g.spreadY * g.spreadSpeed * spreadEase * sec
-
             val drag = (1f - 0.52f * sec).coerceAtLeast(0f)
-            g.vx *= drag
-            g.vy *= drag
-            g.x += g.vx * sec
-            g.y += g.vy * sec
+            g.vx *= drag; g.vy *= drag
+            g.x += g.vx * sec; g.y += g.vy * sec
 
             val lifeProgress = g.age / g.life
             val fadeStart = 0.58f
             val naturalFade = if (lifeProgress <= fadeStart) 1f
                 else (1f - (lifeProgress - fadeStart) / (1f - fadeStart)).coerceIn(0f, 1f).pow(1.35f)
+            val alpha = naturalFade * globalAlpha
             if (!g.blue && lifeProgress > 0.72f && rnd() < 0.012f) g.blue = true
-
             if (g.blue) {
-                fill.color = withAlpha(blue, 0.28f * naturalFade)
+                fill.color = withAlpha(blue, 0.28f * alpha)
                 c.drawCircle(g.x, g.y, g.size * 3.2f, fill)
-                fill.color = withAlpha(ice, 0.88f * naturalFade)
+                fill.color = withAlpha(ice, 0.88f * alpha)
                 c.drawCircle(g.x, g.y, g.size * 1.05f, fill)
             } else {
-                fill.color = withAlpha(mix(gold, hot, 0.38f), naturalFade)
+                fill.color = withAlpha(mix(gold, hot, 0.38f), alpha)
                 c.drawCircle(g.x, g.y, g.size * (1.15f - 0.25f * lifeProgress), fill)
             }
             j--
@@ -2415,7 +2417,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
             val p = r.age / r.life
             val sz = r.size * (r.age / 120f).coerceIn(0f, 1f)
             if (sz < 0.3f) { i--; continue }
-            val al = if (p > 0.66f) ((1f - p) / 0.34f).coerceIn(0f, 1f) else 1f
+            val al = (if (p > 0.66f) ((1f - p) / 0.34f).coerceIn(0f, 1f) else 1f) * globalAlpha
             if (p < 0.48f) {
                 fill.color = withAlpha(gold, 0.16f * (1f - p / 0.48f) * al)
                 c.drawCircle(r.x, r.y, sz * 1.8f, fill)
@@ -2431,9 +2433,9 @@ class AsteroidTrail(d: Float) : Trail(d) {
         }
 
         val h = head()
-        if (h != null) {
-            fill.color = withAlpha(gold, 0.16f); c.drawCircle(h.x, h.y, 9f * d, fill)
-            fill.color = withAlpha(hot, 0.88f); c.drawCircle(h.x, h.y, 2.0f * d, fill)
+        if (h != null && globalAlpha > 0f) {
+            fill.color = withAlpha(gold, 0.16f * globalAlpha); c.drawCircle(h.x, h.y, 9f * d, fill)
+            fill.color = withAlpha(hot, 0.88f * globalAlpha); c.drawCircle(h.x, h.y, 2.0f * d, fill)
         }
     }
 }
