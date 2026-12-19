@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -21,6 +22,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private var trail: Trail = NeonTrail(d)
     private var type = TrailType.NEON
+    private var cfg = TrailConfig.DEFAULT
 
     var interactive = true
 
@@ -36,7 +38,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         color = withAlpha(Ui.onSurfaceVariant(ctx), 0.75f); textSize = 12f * d
     }
 
-    // Latar bergambar untuk jejak tertentu (Astral Express Trail), diredupkan 5%.
+    // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon), diredupkan 5%.
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dimPaint = Paint().apply { color = Color.argb(13, 0, 0, 0) }   // 13/255 ≈ 5%
     private val srcRect = Rect()
@@ -45,11 +47,12 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     private companion object {
         var astralBg: Bitmap? = null
         var sunbringerBg: Bitmap? = null
+        var paimonBg: Bitmap? = null
     }
 
-    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG
+    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON
 
-    /** Astral Express memakai gambar Astral Express, Sunbringer Flags memakai gambar Sunbringer. */
+    /** Tiap banner memakai gambarnya sendiri: Astral Express, Sunbringer, dan Paimon. */
     private fun bgImage(): Bitmap? {
         return when (type) {
             TrailType.ASTEROID -> {
@@ -59,6 +62,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             TrailType.FLAG -> {
                 if (sunbringerBg == null) sunbringerBg = load(R.drawable.sunbringer_bg)
                 sunbringerBg
+            }
+            TrailType.PAIMON -> {
+                if (paimonBg == null) paimonBg = load(R.drawable.paimon_bg)
+                paimonBg
             }
             else -> null
         }
@@ -79,15 +86,79 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         hint.color = if (onImage) withAlpha(Color.WHITE, 0.85f) else withAlpha(Ui.onSurfaceVariant(context), 0.75f)
     }
 
-    fun setTrailType(t: TrailType) {
+    fun setTrailType(t: TrailType, c: TrailConfig = TrailConfig.DEFAULT) {
         type = t
-        trail = t.create(d)
+        cfg = c
+        rebuild()
+    }
+
+    /** Ganti kustomisasi (ukuran, panjang, pudar, warna) tanpa mengganti jenis jejak. */
+    fun setConfig(c: TrailConfig) {
+        cfg = c
+        rebuild()
+    }
+
+    private fun rebuild() {
+        trail = type.create(d, cfg)
         applyInk()
         cycleIdx = -1L
         demoStart = SystemClock.uptimeMillis()
         ended = true
         lastP = -1f
         invalidate()
+    }
+
+    // ───── siklus hidup animasi ─────
+    // Pratinjau hanya meminta frame berikutnya selama benar-benar terlihat: view terpasang, jendela tampil
+    // (bukan di latar), view dan induknya visible, dan sebagian areanya ada di layar (tidak tergulir keluar).
+    // Tanpa ini, 40+ pratinjau menganimasi terus-menerus walau tidak terlihat dan menguras CPU/baterai.
+    private var running = false
+    private var winVisible = true
+    private val visRect = Rect()
+    private val scrollListener = ViewTreeObserver.OnScrollChangedListener { updateRunning() }
+
+    private fun computeRunning(): Boolean =
+        isAttachedToWindow && winVisible && isShown && width > 0 && height > 0 && getLocalVisibleRect(visRect)
+
+    private fun updateRunning() {
+        val r = computeRunning()
+        if (r == running) return
+        running = r
+        if (r) {
+            // lanjut dari awal siklus; jejak lama sudah kedaluwarsa selama dijeda
+            if (!touching) rebuild()
+            postInvalidateOnAnimation()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        winVisible = windowVisibility == VISIBLE
+        viewTreeObserver.addOnScrollChangedListener(scrollListener)
+        updateRunning()
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+        running = false
+        touching = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        winVisible = visibility == VISIBLE
+        updateRunning()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        updateRunning()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        updateRunning()
     }
 
     private fun curve(q: Float): FloatArray {
@@ -177,6 +248,6 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         }
         if (interactive) canvas.drawText(I18n.t("trail.try"), 16f * d, height - 14f * d, hint)
         trail.draw(canvas, now)
-        postInvalidateOnAnimation()
+        if (running) postInvalidateOnAnimation()
     }
 }
