@@ -3915,7 +3915,7 @@ class RasenganTrail(d: Float) : Trail(d) {
     private val tau = 6.2831855f
     private val win = 560f                       // umur jejak pita (ms, sebelum diskalakan panjang jejak)
     private val maxP = 140
-    private val innerSpin = 10f                  // pengali kecepatan putar angin di dalam bola (1f = kecepatan lama)
+    private val innerSpin = 5f                   // pengali kecepatan putar angin di dalam bola (1f = kecepatan lama)
     private val bladeSweep = 0.35f               // lengkungan bilah shuriken (radian, makin kecil makin lurus; dulu 1.25)
 
     // ── jadwal tahan-sentuh (detik sejak jari menyentuh)
@@ -3936,6 +3936,16 @@ class RasenganTrail(d: Float) : Trail(d) {
     private val coreShader = RadialGradient(0f, 0f, rad * 0.75f,
         intArrayOf(col(0xFF, 0xFFFFFF), col(0xB0, 0xE8F8FF), col(0x00, 0xBFE6FF)),
         floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+    // pijar bola: luar (cincin cahaya di sekeliling tepi), dalam (kilau dari tengah) dan tepi dalam (rim light)
+    private val outerGlowShader = RadialGradient(0f, 0f, rad * 2.0f,
+        intArrayOf(col(0x00, 0x9FD8F5), col(0x00, 0x9FD8F5), col(0xC0, 0xBFE8FF), col(0x70, 0x5FB4FF), col(0x28, 0x3D9BFF), col(0x00, 0x3D9BFF)),
+        floatArrayOf(0f, 0.46f, 0.52f, 0.64f, 0.82f, 1f), Shader.TileMode.CLAMP)
+    private val innerGlowShader = RadialGradient(0f, 0f, rad,
+        intArrayOf(col(0xE0, 0xFFFFFF), col(0x80, 0xCFF0FF), col(0x00, 0x9FD8F5)),
+        floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+    private val rimShader = RadialGradient(0f, 0f, rad,
+        intArrayOf(col(0x00, 0xFFFFFF), col(0x00, 0xFFFFFF), col(0x55, 0xCFEEFF), col(0xB0, 0xFFFFFF)),
+        floatArrayOf(0f, 0.55f, 0.85f, 1f), Shader.TileMode.CLAMP)
     private val clip = Path().apply { addCircle(0f, 0f, rad * 0.985f, Path.Direction.CW) }
 
     private val streaks: List<Streak> = run {
@@ -3985,6 +3995,11 @@ class RasenganTrail(d: Float) : Trail(d) {
     private val layA = floatArrayOf(0.12f, 0.30f, 0.34f, 0.55f)
     private val layC = intArrayOf(0xFF4F96EA.toInt(), 0xFF86C6FF.toInt(), 0xFFCFEEFF.toInt(), 0xFFFFFFFF.toInt())
     private val lineOff = floatArrayOf(-0.6f, 0f, 0.6f)
+
+    // lapisan pijar bilah shuriken (skala, warna, alpha), dari luar ke dalam
+    private val glowS = floatArrayOf(1.55f, 1.38f, 1.22f, 1.10f)
+    private val glowC = intArrayOf(0xFF3D9BFF.toInt(), 0xFF5FB4FF.toInt(), 0xFF8FD0FF.toInt(), 0xFFB8E4FF.toInt())
+    private val glowA = floatArrayOf(0.07f, 0.10f, 0.15f, 0.24f)
 
     private val rx = FloatArray(maxP)
     private val ry = FloatArray(maxP)
@@ -4061,7 +4076,7 @@ class RasenganTrail(d: Float) : Trail(d) {
         if (last != null && releasedAt < 0L) hold += sec
         charge = ((hold - chargeAt) / chargeRamp).coerceIn(0f, 1f)
         morph = ((hold - morphAt) / morphDur).coerceIn(0f, 1f)
-        if (morph > 0f) spinSh += sec * (6f + 3f * morph)
+        if (morph > 0f) spinSh += sec * (15f + 7f * morph)
         if (charge > 0f) {
             val sp = 1f + 0.8f * morph
             for (w in winds) {
@@ -4309,8 +4324,8 @@ class RasenganTrail(d: Float) : Trail(d) {
     }
 
     /**
-     * Rasengan Shuriken: empat bilah putih berpijar yang keluar dari balik bola (bola biru asli tetap digambar di atasnya,
-     * tidak diganti). Ada gelombang kejut tipis saat bilah muncul.
+     * Rasengan Shuriken: empat bilah biru-putih bercahaya yang keluar dari balik bola (bola biru asli tetap digambar
+     * di atasnya). Tiap bilah berlapis pijar (biru luar -> putih di tulang bilah), ada jejak putar dan riak cincin.
      */
     private fun drawShuriken(c: Canvas, a: Float) {
         val m = morph
@@ -4324,33 +4339,58 @@ class RasenganTrail(d: Float) : Trail(d) {
             line.color = withAlpha(0xFFDFF4FF.toInt(), 0.6f * fl * a)
             c.drawCircle(0f, 0f, rad * (1f + 5f * m), line)
         }
+        // riak cincin yang terus memancar keluar (seperti gelombang air pada gambar acuan)
+        for (i in 0 until 4) {
+            val ph = (clock * 0.7f + i * 0.25f) % 1f
+            val r = rad * (1.5f + 3.8f * ph)
+            line.strokeWidth = (2.2f - 1.2f * ph) * d
+            line.color = withAlpha(0xFF8FD0FF.toInt(), 0.34f * (1f - ph) * sa)
+            c.drawCircle(0f, 0f, r, line)
+        }
         c.save()
         c.scale(pop, pop)
-        // pijar putih lembut di belakang bilah
-        c.save()
-        c.scale(3.0f, 3.0f)
+        // pijar besar di belakang bilah: biru di luar, putih di tengah
+        fill.shader = haloShader
+        fill.color = withAlpha(Color.WHITE, 0.55f * sa)
+        c.save(); c.scale(1.5f, 1.5f); c.drawCircle(0f, 0f, rad * 2.3f, fill); c.restore()
         fill.shader = coreShader
-        fill.color = withAlpha(Color.WHITE, 0.40f * sa)
-        c.drawCircle(0f, 0f, rad * 0.75f, fill)
+        fill.color = withAlpha(Color.WHITE, 0.45f * sa)
+        c.save(); c.scale(3.0f, 3.0f); c.drawCircle(0f, 0f, rad * 0.75f, fill); c.restore()
         fill.shader = null
-        c.restore()
-        // bilah: bayangan gerak (2 salinan tertinggal) lalu bilah utama dengan pijar
-        for (g in 2 downTo 0) {
-            val ang = spinSh - g * 0.20f
-            val ga = if (g == 0) 1f else if (g == 1) 0.38f else 0.17f
+        // bilah: 3 salinan tertinggal (jejak putar) lalu bilah utama berlapis pijar
+        for (g in 3 downTo 0) {
+            val ang = spinSh - g * 0.26f
+            val ga = when (g) { 0 -> 1f; 1 -> 0.42f; 2 -> 0.22f; else -> 0.10f }
             for (k in 0 until 4) {
                 c.save()
                 c.rotate(Math.toDegrees((ang + k * 1.5708f).toDouble()).toFloat())
                 if (g == 0) {
-                    fill.color = withAlpha(0xFF7FC0F0.toInt(), 0.10f * sa)
-                    c.save(); c.scale(1.26f, 1.26f); c.drawPath(bladeMain, fill); c.restore()
-                    fill.color = withAlpha(0xFFB8DEFF.toInt(), 0.18f * sa)
-                    c.save(); c.scale(1.12f, 1.12f); c.drawPath(bladeMain, fill); c.restore()
+                    // pijar luar berlapis (biru tua -> biru muda)
+                    for (L in 0 until 4) {
+                        c.save()
+                        val sc = glowS[L]
+                        c.scale(sc, sc)
+                        fill.color = withAlpha(glowC[L], glowA[L] * sa)
+                        c.drawPath(bladeMain, fill)
+                        c.restore()
+                    }
+                    fill.color = withAlpha(0xFFCDEBFF.toInt(), 0.80f * sa)
+                    c.drawPath(bladeMain, fill)
+                    fill.color = withAlpha(0xFFE6F6FF.toInt(), 0.70f * sa)
+                    c.drawPath(bladeSub, fill)
+                    // tulang bilah yang menyala putih
+                    c.save(); c.scale(0.66f, 0.66f)
+                    fill.color = withAlpha(Color.WHITE, 0.80f * sa); c.drawPath(bladeMain, fill)
+                    c.restore()
+                    c.save(); c.scale(0.34f, 0.34f)
+                    fill.color = withAlpha(Color.WHITE, 0.95f * sa); c.drawPath(bladeMain, fill)
+                    c.restore()
+                } else {
+                    fill.color = withAlpha(0xFFBFE6FF.toInt(), 0.55f * ga * sa)
+                    c.drawPath(bladeMain, fill)
+                    fill.color = withAlpha(Color.WHITE, 0.35f * ga * sa)
+                    c.drawPath(bladeSub, fill)
                 }
-                fill.color = withAlpha(Color.WHITE, 0.95f * ga * sa)
-                c.drawPath(bladeMain, fill)
-                fill.color = withAlpha(0xFFD9F2FF.toInt(), 0.80f * ga * sa)
-                c.drawPath(bladeSub, fill)
                 c.restore()
             }
         }
@@ -4406,6 +4446,13 @@ class RasenganTrail(d: Float) : Trail(d) {
             c.drawLine(ca * r0, sa * r0, ca * r1, sa * r1, line)
         }
 
+        // pijar luar bola: cincin cahaya di sekeliling tepi, makin terang saat mengumpulkan tenaga
+        val gk = (0.8f + 0.2f * pulse) * (1f + 0.35f * charge + 0.25f * morph)
+        fill.shader = outerGlowShader
+        fill.color = withAlpha(Color.WHITE, min(1f, a * gk))
+        c.drawCircle(0f, 0f, rad * 2.0f, fill)
+        fill.shader = null
+
         // bilah shuriken muncul dari balik bola; angin tetap tergambar di atas bilah
         if (morph > 0f) drawShuriken(c, a)
         drawWinds(c, a)
@@ -4453,6 +4500,9 @@ class RasenganTrail(d: Float) : Trail(d) {
                         val vis = if (depth > 0f) 0.35f + 0.65f * depth else 0.10f
                         val env = sin((u - 0.07f) * 3.1416f).coerceAtLeast(0f)
                         val strong = if (st.tone == 2) 0.45f else 0.85f
+                        line.strokeWidth = st.w * d * 3.2f * (0.6f + 0.4f * max(depth, 0f))
+                        line.color = withAlpha(0xFF9FD8FF.toInt(), 0.16f * vis * env * ab)
+                        c.drawLine(px, py, x, y, line)
                         line.strokeWidth = st.w * d * (0.6f + 0.4f * max(depth, 0f))
                         line.color = withAlpha(streakColors[st.tone], vis * env * strong * ab)
                         c.drawLine(px, py, x, y, line)
@@ -4461,10 +4511,16 @@ class RasenganTrail(d: Float) : Trail(d) {
                 }
             }
 
-            // inti putih berdenyut
+            // pijar dalam: kilau putih-biru dari tengah, lalu inti putih berdenyut, lalu cahaya tepi dalam
+            fill.shader = innerGlowShader
+            fill.color = withAlpha(Color.WHITE, ab * (0.55f + 0.25f * pulse + 0.2f * charge))
+            c.drawCircle(0f, 0f, rad, fill)
             fill.shader = coreShader
             fill.color = withAlpha(Color.WHITE, ab)
             c.drawCircle(0f, 0f, rad * 0.75f * pulse, fill)
+            fill.shader = rimShader
+            fill.color = withAlpha(Color.WHITE, ab * (0.8f + 0.2f * pulse))
+            c.drawCircle(0f, 0f, rad, fill)
             fill.shader = null
             c.restore()
 
