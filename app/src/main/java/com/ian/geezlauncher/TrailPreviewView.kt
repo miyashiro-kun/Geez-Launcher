@@ -47,7 +47,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         color = withAlpha(Ui.onSurfaceVariant(ctx), 0.75f); textSize = 12f * d
     }
 
-    // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon), diredupkan 5%.
+    // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon, Rasengan), diredupkan 5%.
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dimPaint = Paint().apply { color = Color.argb(13, 0, 0, 0) }   // 13/255 ≈ 5%
     // Latar kisi (wireframe) untuk jejak biasa: garis tipis tiap 20dp, garis utama tiap 4 kotak, titik di persimpangan utama.
@@ -63,9 +63,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         var astralBg: Bitmap? = null
         var sunbringerBg: Bitmap? = null
         var paimonBg: Bitmap? = null
+        var rasenganBg: Bitmap? = null
     }
 
-    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON
+    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON || type == TrailType.RASENGAN
 
     /** Tiap banner memakai gambarnya sendiri: Astral Express, Sunbringer, dan Paimon. */
     private fun bgImage(): Bitmap? {
@@ -81,6 +82,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             TrailType.PAIMON -> {
                 if (paimonBg == null) paimonBg = load(R.drawable.paimon_bg)
                 paimonBg
+            }
+            TrailType.RASENGAN -> {
+                if (rasenganBg == null) rasenganBg = load(R.drawable.rasengan_bg)
+                rasenganBg
             }
             else -> null
         }
