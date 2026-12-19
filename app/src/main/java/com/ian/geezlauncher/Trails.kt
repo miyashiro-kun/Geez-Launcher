@@ -3905,7 +3905,14 @@ class RasenganTrail(d: Float) : Trail(d) {
     private class Streak(val lat: Float, val kappa: Float, val span: Float, val speed: Float, val off: Float, val tone: Int, val w: Float)
 
     /** Satu goresan angin yang menyusur spiral ke dalam bola: [u] 0 (jauh) .. 1 (sampai di bola). */
-    private class Wind(var phi: Float, var u: Float, var rate: Float, val w: Float, val len: Float)
+    private class Wind(var phi: Float, var u: Float, var rate: Float, val w: Float, val len: Float) {
+        var dir = 1f        // arah belit spiral: +1 / -1
+        var tight = 0.7f    // kerapatan belitan
+        var spin = 0.5f     // putaran sendiri (rad/detik), bisa negatif
+        var wobA = 0.2f     // amplitudo goyangan (rad), dibatasi supaya tetap terkendali
+        var wobF = 2f
+        var wobP = 0f
+    }
 
     private val rad = 21f * d                    // jari-jari bola
     private val tau = 6.2831855f
@@ -3952,10 +3959,20 @@ class RasenganTrail(d: Float) : Trail(d) {
     private val streakColors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFD6F0FF.toInt(), 0xFF3E86E0.toInt())
 
     // angin yang tersedot ke bola (dan busur angin yang mengorbit setelah jadi shuriken)
-    private val winds: List<Wind> = List(24) { Wind(rnd() * tau, rnd(), 0.65f + rnd() * 0.5f, 2.0f + rnd() * 1.6f, 2.2f + rnd() * 1.8f) }
+    private val winds: List<Wind> = List(24) { Wind(rnd() * tau, rnd(), 0.65f + rnd() * 0.5f, 2.0f + rnd() * 1.6f, 2.2f + rnd() * 1.8f).also { rerollWind(it) } }
+
+    /** Acak arah putar, kerapatan belit, kecepatan putar, dan goyangan tiap goresan angin: kacau tapi nilainya dibatasi. */
+    private fun rerollWind(w: Wind) {
+        w.dir = if (rnd() < 0.5f) -1f else 1f
+        w.tight = 0.25f + rnd() * 1.0f
+        w.spin = (if (rnd() < 0.5f) -1f else 1f) * (0.25f + rnd() * 0.9f)
+        w.wobA = 0.12f + rnd() * 0.38f
+        w.wobF = 1.5f + rnd() * 3.5f
+        w.wobP = rnd() * 6.2831855f
+    }
     private val arcR = FloatArray(7) { 3.2f + 1.3f * rnd() }
     private val arcA = FloatArray(7) { rnd() * tau }
-    private val arcS = FloatArray(7) { 1.4f + rnd() * 1.6f }
+    private val arcS = FloatArray(7) { (if (rnd() < 0.5f) -1f else 1f) * (1.4f + rnd() * 1.6f) }
     private val arcSpan = FloatArray(7) { 0.9f + rnd() * 0.7f }
     private val wpx = FloatArray(12)
     private val wpy = FloatArray(12)
@@ -3986,6 +4003,10 @@ class RasenganTrail(d: Float) : Trail(d) {
 
     private val sparks = ArrayList<Spark>()
     private val rib = Path()
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
+    private val glowW = floatArrayOf(16f, 10f, 6f, 3f)
+    private val glowA = floatArrayOf(0.07f, 0.11f, 0.18f, 0.30f)
+    private val glowC = intArrayOf(0xFFBFE6FF.toInt(), 0xFFDDF2FF.toInt(), 0xFFF2FAFF.toInt(), 0xFFFFFFFF.toInt())
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
@@ -4009,13 +4030,13 @@ class RasenganTrail(d: Float) : Trail(d) {
         val len = rad * 2.85f * lenMul
         val rho0 = rad * 0.5f
         val wMax = rad * 1.1f * widthMul
-        val sweep = 1.25f
+        val sweep = 0.42f
         for (i in 0..n) {
             val s = i / n.toFloat()
             val rho = rho0 + (len - rho0) * s
             val psi = angOff - sweep * s.pow(0.9f)
             val w = wMax * (1f - s).pow(0.8f) * (0.6f + 0.4f * sin(min(1f, s * 2f) * 1.5708f))
-            val a = psi + min(1.2f, w / rho)
+            val a = psi + min(1.0f, 0.8f * w / rho)
             val x = rho * cos(a)
             val y = rho * sin(a)
             if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
@@ -4025,7 +4046,7 @@ class RasenganTrail(d: Float) : Trail(d) {
             val rho = rho0 + (len - rho0) * s
             val psi = angOff - sweep * s.pow(0.9f)
             val w = wMax * (1f - s).pow(0.8f) * (0.6f + 0.4f * sin(min(1f, s * 2f) * 1.5708f))
-            val a = psi - min(1.2f, 0.45f * w / rho)
+            val a = psi - min(1.0f, 0.6f * w / rho)
             p.lineTo(rho * cos(a), rho * sin(a))
         }
         p.close()
@@ -4036,7 +4057,7 @@ class RasenganTrail(d: Float) : Trail(d) {
         if (first) {
             haveHead = false; spd = 0f
             hold = 0f; charge = 0f; morph = 0f
-            for (w in winds) { w.u = rnd(); w.phi = rnd() * tau }
+            for (w in winds) { w.u = rnd(); w.phi = rnd() * tau; rerollWind(w) }
         }
     }
 
@@ -4055,7 +4076,7 @@ class RasenganTrail(d: Float) : Trail(d) {
             val sp = 1f + 0.8f * morph
             for (w in winds) {
                 if (w.u >= 1f) {
-                    if (releasedAt < 0L) { w.phi = rnd() * tau; w.u = 0f; w.rate = 0.65f + rnd() * 0.5f }
+                    if (releasedAt < 0L) { w.phi = rnd() * tau; w.u = 0f; w.rate = 0.65f + rnd() * 0.5f; rerollWind(w) }
                 } else w.u += w.rate * sec * sp
             }
         }
@@ -4249,7 +4270,6 @@ class RasenganTrail(d: Float) : Trail(d) {
         val n = 9
         val rMax = rad * 7f * (1f + 0.35f * morph)
         val rEnd = rad * 0.95f
-        val rot = clock * 0.5f
         val active = min(14 + (8f * morph).toInt(), winds.size)
         for (i in 0 until active) {
             val w = winds[i]
@@ -4264,7 +4284,7 @@ class RasenganTrail(d: Float) : Trail(d) {
             for (j in 0 until n) {
                 val tj = j / (n - 1f)
                 val rj = rh + lc * tj
-                val th = w.phi + 0.7f * ln(rMax / rj) + rot
+                val th = w.phi + w.dir * w.tight * ln(rMax / rj) + w.spin * clock + w.wobA * sin(w.wobF * clock + w.wobP + tj * 2.6f)
                 wpx[j] = cos(th) * rj
                 wpy[j] = sin(th) * rj
                 whw[j] = wmax * (1f - tj).pow(0.8f) * min(1f, 0.25f + tj * 5f)
@@ -4336,14 +4356,16 @@ class RasenganTrail(d: Float) : Trail(d) {
                 c.save()
                 c.rotate(Math.toDegrees((ang + k * 1.5708f).toDouble()).toFloat())
                 if (g == 0) {
-                    fill.color = withAlpha(0xFF7FC0F0.toInt(), 0.10f * sa)
-                    c.save(); c.scale(1.26f, 1.26f); c.drawPath(bladeMain, fill); c.restore()
-                    fill.color = withAlpha(0xFFB8DEFF.toInt(), 0.18f * sa)
-                    c.save(); c.scale(1.12f, 1.12f); c.drawPath(bladeMain, fill); c.restore()
+                    // pijar putih lembut: garis tebal bertumpuk di sepanjang tepi bilah
+                    for (gl in 0 until 4) {
+                        glow.strokeWidth = glowW[gl] * d
+                        glow.color = withAlpha(glowC[gl], glowA[gl] * sa)
+                        c.drawPath(bladeMain, glow)
+                    }
                 }
-                fill.color = withAlpha(Color.WHITE, 0.95f * ga * sa)
+                fill.color = withAlpha(Color.WHITE, 0.97f * ga * sa)
                 c.drawPath(bladeMain, fill)
-                fill.color = withAlpha(0xFFD9F2FF.toInt(), 0.80f * ga * sa)
+                fill.color = withAlpha(Color.WHITE, 0.85f * ga * sa)
                 c.drawPath(bladeSub, fill)
                 c.restore()
             }
@@ -4357,6 +4379,41 @@ class RasenganTrail(d: Float) : Trail(d) {
         line.color = withAlpha(Color.WHITE, 0.55f * sa)
         c.drawCircle(0f, 0f, rad * 0.98f, line)
         c.restore()
+    }
+
+    /** Goresan pusaran di permukaan bola (warna tetap sama sebelum dan sesudah jadi shuriken). */
+    private fun drawStreaks(c: Canvas, ab: Float) {
+            val tilt = -0.45f + 0.15f * sin(clock * 1.7f)
+            val tc = cos(tilt)
+            val tsn = sin(tilt)
+            val rr = rad * 0.97f
+            for (st in streaks) {
+                var px = 0f
+                var py = 0f
+                var pz = 0f
+                for (k in 0..7) {
+                    val u = k / 7f
+                    val lam = st.off + clock * st.speed + st.span * u
+                    val phi = (st.lat + st.kappa * (u - 0.5f) * st.span).coerceIn(-1.25f, 1.25f)
+                    val cp = cos(phi)
+                    val xl = cp * sin(lam)
+                    val yl = sin(phi)
+                    val z = cp * cos(lam)
+                    val x = (xl * tc - yl * tsn) * rr
+                    val y = (xl * tsn + yl * tc) * rr
+                    if (k > 0) {
+                        val depth = (z + pz) * 0.5f
+                        val vis = if (depth > 0f) 0.35f + 0.65f * depth else 0.10f
+                        val env = sin((u - 0.07f) * 3.1416f).coerceAtLeast(0f)
+                        val strong = if (st.tone == 2) 0.45f else 0.85f
+                        line.strokeWidth = st.w * d * (0.6f + 0.4f * max(depth, 0f))
+                        line.color = withAlpha(streakColors[st.tone], vis * env * strong * ab)
+                        c.drawLine(px, py, x, y, line)
+                    }
+                    px = x; py = y; pz = z
+                }
+            }
+
     }
 
     /** Bola Rasengan di titik sentuh: pijar, sinar, angin, cincin bergerigi, badan biru dengan pusaran, inti putih; lalu shuriken. */
@@ -4395,8 +4452,7 @@ class RasenganTrail(d: Float) : Trail(d) {
         }
 
         // angin tersedot masuk (setelah 2 detik) dan busur angin pengorbit (setelah jadi shuriken)
-        drawWinds(c, a)
-        drawOrbitArcs(c, a)
+        if (morph <= 0f) { drawWinds(c, a); drawOrbitArcs(c, a) }
 
         // cincin garis-garis pendek yang berkilau (seperti pada gambar acuan)
         val nT = 72
@@ -4423,36 +4479,7 @@ class RasenganTrail(d: Float) : Trail(d) {
             c.drawCircle(0f, 0f, rad, fill)
             fill.shader = null
 
-            val tilt = -0.45f + 0.15f * sin(clock * 1.7f)
-            val tc = cos(tilt)
-            val tsn = sin(tilt)
-            val rr = rad * 0.97f
-            for (st in streaks) {
-                var px = 0f
-                var py = 0f
-                var pz = 0f
-                for (k in 0..7) {
-                    val u = k / 7f
-                    val lam = st.off + clock * st.speed + st.span * u
-                    val phi = (st.lat + st.kappa * (u - 0.5f) * st.span).coerceIn(-1.25f, 1.25f)
-                    val cp = cos(phi)
-                    val xl = cp * sin(lam)
-                    val yl = sin(phi)
-                    val z = cp * cos(lam)
-                    val x = (xl * tc - yl * tsn) * rr
-                    val y = (xl * tsn + yl * tc) * rr
-                    if (k > 0) {
-                        val depth = (z + pz) * 0.5f
-                        val vis = if (depth > 0f) 0.35f + 0.65f * depth else 0.10f
-                        val env = sin((u - 0.07f) * 3.1416f).coerceAtLeast(0f)
-                        val strong = if (st.tone == 2) 0.45f else 0.85f
-                        line.strokeWidth = st.w * d * (0.6f + 0.4f * max(depth, 0f))
-                        line.color = withAlpha(streakColors[st.tone], vis * env * strong * ab)
-                        c.drawLine(px, py, x, y, line)
-                    }
-                    px = x; py = y; pz = z
-                }
-            }
+            drawStreaks(c, ab)
 
             // inti putih berdenyut
             fill.shader = coreShader
@@ -4470,7 +4497,13 @@ class RasenganTrail(d: Float) : Trail(d) {
             c.drawCircle(0f, 0f, rad + 2f * d, line)
         }
 
-        if (morph > 0f) drawShuriken(c, a)
+        if (morph > 0f) {
+            drawShuriken(c, a)
+            // pusaran partikel di inti dan angin pengorbit tetap berputar di atas bilah, warna tidak berubah
+            c.save(); c.clipPath(clip); drawStreaks(c, a * morph); c.restore()
+            drawWinds(c, a)
+            drawOrbitArcs(c, a)
+        }
 
         c.restore()
     }
