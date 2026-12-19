@@ -185,6 +185,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 trail.add(e.x, e.y, e.eventTime)
                 trail.end()
+                if (e.actionMasked == MotionEvent.ACTION_UP) trail.lift()
                 trail.release(SystemClock.uptimeMillis() + 700L)
                 touching = false
                 // contoh otomatis jeda sebentar setelah pengguna mencoba
