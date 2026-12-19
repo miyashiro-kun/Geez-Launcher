@@ -156,17 +156,15 @@ class LauncherActivity : AppCompatActivity() {
         layer.dimEnabled = ScrimPrefs.dim(this)
         layer.dimStrength = ScrimPrefs.dimStrength(this) / 100f
         layer.dimMs = ScrimPrefs.dimMs(this).toLong()
-        if (layer.tag != store.trailType) {
-            layer.tag = store.trailType
-            layer.trail = store.trailType.create(resources.displayMetrics.density)
+        val trailKey = store.trailKey()
+        if (layer.tag != trailKey) {
+            layer.tag = trailKey
+            layer.trail = store.trailType.create(resources.displayMetrics.density, store.trailConfig(store.trailType))
         }
         applyWallpaperTheme()
         // cek rilis baru di GitHub (maks. tiap 6 jam); muncul otomatis tanpa cek manual
-        Updater.autoCheck(this) { r ->
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-                Updater.markNotified(this, r)
-                UpdateUi.showDialog(this)
-            }
+        Updater.autoCheck(this) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) UpdateUi.showDialog(this)
         }
     }
 
