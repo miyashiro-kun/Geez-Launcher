@@ -39,6 +39,18 @@ class GestureStore(private val ctx: Context) {
         get() = TrailType.fromId(sp.getString("trail", null))
         set(v) { sp.edit().putString("trail", v.id).apply() }
 
+    /** Kustomisasi (ukuran, panjang, pudar, warna) per jenis jejak. Bawaan bila belum pernah diubah. */
+    fun trailConfig(t: TrailType): TrailConfig = TrailConfig.decode(sp.getString("trailcfg." + t.id, null))
+
+    fun setTrailConfig(t: TrailType, c: TrailConfig) {
+        val e = sp.edit()
+        if (c.isDefault) e.remove("trailcfg." + t.id) else e.putString("trailcfg." + t.id, c.encode())
+        e.apply()
+    }
+
+    /** Kunci jejak aktif + kustomisasinya; berubah bila salah satunya berubah (untuk membuat ulang jejak). */
+    fun trailKey(): String = trailType.id + "|" + trailConfig(trailType).encode()
+
     /** Jeda (ms) menunggu goresan berikutnya sebelum gestur dibaca. */
     var strokeGapMs: Int
         get() = sp.getInt("gap", 600)
