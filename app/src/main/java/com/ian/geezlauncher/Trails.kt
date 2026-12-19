@@ -3560,6 +3560,9 @@ class PaimonTrail(d: Float) : Trail(d) {
     private var dying = false
     private var gFade = 1f
 
+    /** Pengali kecepatan semua gerak (melayang, kilau, butiran, debu). 1.1 = 10% lebih cepat. */
+    private val speed = 1.1f
+
     private val tex = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -3716,13 +3719,13 @@ class PaimonTrail(d: Float) : Trail(d) {
                 if (p.age >= p.life) { list.removeAt(i); i--; continue }
                 if (list === dots) {
                     // melayang acak: kecepatan berubah sedikit demi sedikit, dibatasi agar tetap pelan
-                    p.vx += (rnd() - 0.5f) * 70f * d * sec
-                    p.vy += (rnd() - 0.5f) * 70f * d * sec
+                    p.vx += (rnd() - 0.5f) * 70f * d * sec * speed
+                    p.vy += (rnd() - 0.5f) * 70f * d * sec * speed
                     val sp = hypot(p.vx, p.vy)
-                    val mx = 16f * d
+                    val mx = 16f * d * speed
                     if (sp > mx) { p.vx *= mx / sp; p.vy *= mx / sp }
                 }
-                p.x += p.vx * sec; p.y += p.vy * sec
+                p.x += p.vx * sec * speed; p.y += p.vy * sec * speed
                 i--
             }
         }
