@@ -162,6 +162,13 @@ class GestureStore(private val ctx: Context) {
     fun exportJson(): String = toJson(all()).toString()
 
     /**
+     * Hanya bentuk gestur (tanpa id, aplikasi, atau label): goresan hasil gambar dinormalisasi lalu ditulis
+     * sebagai {"strokes":[[x,y,x,y,...],...]}, format titiknya sama dengan gestur tersimpan.
+     */
+    fun shapeJson(rawStrokes: List<List<PointF>>): String =
+        JSONObject().put("strokes", writeStrokes(GestureRecognizer.normalizeStrokes(rawStrokes))).toString()
+
+    /**
      * Gabungkan gestur dari teks JSON hasil [exportJson]. Mengembalikan jumlah gestur baru,
      * atau -1 bila teksnya bukan data gestur yang valid. Gestur dengan id yang sama dilewati.
      */

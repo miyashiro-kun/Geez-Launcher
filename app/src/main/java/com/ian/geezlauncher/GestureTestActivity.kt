@@ -1,8 +1,10 @@
 package com.ian.geezlauncher
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.util.Locale
 
@@ -31,7 +33,19 @@ class GestureTestActivity : AppCompatActivity() {
         row.addView(Ui.iconButton(this, R.drawable.ic_refresh, I18n.t("reg.reset"), tonal = true) { canvas.clear() },
             Ui.lp(-2, -2, r = 8.dp(this)))
         row.addView(Ui.iconButton(this, R.drawable.ic_undo, I18n.t("reg.undo"), tonal = true) { canvas.undo() },
-            Ui.lp(-2, -2))
+            Ui.lp(-2, -2, r = 8.dp(this)))
+        // ekspor hanya bentuk gestur yang sedang digambar (tanpa data aplikasi/label)
+        row.addView(Ui.button(this, I18n.t("test.export"), Ui.Btn.TONAL) {
+            val strokes = canvas.strokes()
+            when {
+                strokes.isEmpty() -> Toast.makeText(this, I18n.t("test.export_empty"), Toast.LENGTH_SHORT).show()
+                GestureRecognizer.totalLength(strokes) <= GestureRecognizer.minLength(resources.displayMetrics.density) ->
+                    Toast.makeText(this, I18n.t("test.short"), Toast.LENGTH_SHORT).show()
+                else -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Geez Launcher gesture shape")
+                    .putExtra(Intent.EXTRA_TEXT, store.shapeJson(strokes)), I18n.t("test.export")))
+            }
+        }, Ui.lp(-2, -2))
         col.addView(row)
 
         fun fmt(v: Float) = String.format(Locale.US, "%.3f", v)
