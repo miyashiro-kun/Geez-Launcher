@@ -5,6 +5,9 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.graphics.Path
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
@@ -65,7 +68,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
     FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, pangkalnya membulat dengan tiga bintang 4 sudut, ujungnya berkobar jadi api bercahaya yang warnanya terus bergeser."),
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
-    PAIMON("paimon", "Paimon Trail", "Rasi bintang ala Paimon: bintang biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang 4 sudut dan butiran cahaya yang melayang lalu padam.");
+    PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\".");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -193,6 +196,10 @@ abstract class Trail(protected val d: Float) {
     }
 
     fun release(now: Long) { if (strokes.isNotEmpty()) releasedAt = mapT(now) }
+
+    /** Jari dilepas dari layar setelah satu goresan sah. Jejak tertentu memakainya untuk memutar suara. */
+    fun lift() { onLift() }
+    protected open fun onLift() {}
 
     /** Hapus garis; partikel yang sudah terlanjur muncul dibiarkan padam sendiri. */
     fun clear() { strokes.clear(); releasedAt = -1L }
@@ -3498,202 +3505,273 @@ class SlashTrail(d: Float) : Trail(d) {
 // ───────────────────────── 45. Paimon Trail ─────────────────────────
 
 /**
- * Rasi bintang ala jejak Paimon: sepanjang goresan tumbuh simpul-simpul bintang bercahaya (sebagian besar
- * bulat biru berinti putih, sebagian titik putih kecil) yang disambung garis tipis bersudut; kadang satu
- * simpul tersambung ke dua simpul sebelumnya sehingga membentuk cabang atau segitiga. Di sekitar simpul
- * muncul kilau bintang 4 sudut yang berputar pelan dan butiran cahaya kecil yang melayang naik.
- * Garis "tumbuh" dari simpul lama ke simpul baru, lalu seluruh rasi memudar dari yang tertua.
+ * Partikel rasi bintang ala Paimon, mengikuti cara kerja proyek PaimonParticles: titik-titik cahaya
+ * (tekstur titik) lahir sepanjang goresan dengan jarak dan ukuran acak, melayang sangat pelan, lalu tiap
+ * titik disambung ke titik sebelumnya dengan garis bercahaya (tekstur garis, seperti efek "plexus").
+ * Di sekitarnya muncul kilau bintang (tekstur kilau) yang berkelip, butiran redup, dan debu hijau-biru
+ * kecil di ujung jari. Seluruh efek memudar bersama (dan mengikuti pengaturan kecepatan pudar) setelah
+ * gestur selesai; saat jari dilepas diputar suara dari [PaimonAssets].
  */
 class PaimonTrail(d: Float) : Trail(d) {
-    override val fadeMs = 350L
+    override val fadeMs = 1000L
 
-    private class Node(
-        val x: Float, val y: Float, val born: Long,
-        val big: Boolean, val r: Float, val phase: Float,
-        val a: Node?,   // simpul sebelumnya (rantai utama)
-        val b: Node?    // simpul kedua yang ikut disambung (cabang), boleh null
-    )
-
-    private class Spark(var x: Float, val y0: Float, val vx: Float, val vy: Float, val size: Float,
-                        var rot: Float, val rotV: Float, val life: Float, val phase: Float) {
-        var y = y0
+    /** Satu partikel. [prev]/[prev2] hanya dipakai titik rasi: simpul yang disambung garis. */
+    private class P(
+        val x0: Float, val y0: Float, val vx: Float, val vy: Float,
+        val size: Float, val life: Float, val phase: Float, val rot: Float, val tone: Int,
+        val prev: P?, val prev2: P?
+    ) {
         var age = 0f
+        var x = x0
+        var y = y0
+        val alive: Boolean get() = age < life
     }
 
-    private class Mote(var x: Float, var y: Float, val vx: Float, val vy: Float, val r: Float,
-                       val life: Float, val phase: Float) { var age = 0f }
+    private class Pal(core: Int, blue: Int, line: Int, s0: Int, s1: Int, s2: Int, val glow: Int) {
+        val coreF = PorterDuffColorFilter(core, PorterDuff.Mode.SRC_IN)
+        val blueF = PorterDuffColorFilter(blue, PorterDuff.Mode.SRC_IN)
+        val lineF = PorterDuffColorFilter(line, PorterDuff.Mode.SRC_IN)
+        val sparkF = arrayOf(
+            PorterDuffColorFilter(s0, PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(s1, PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(s2, PorterDuff.Mode.SRC_IN)
+        )
+        val dustF = arrayOf(
+            PorterDuffColorFilter(0xFF14F55C.toInt(), PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(0xFF1AC0E8.toInt(), PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(0xFF0A61FF.toInt(), PorterDuff.Mode.SRC_IN)
+        )
+    }
 
-    private val nodes = ArrayList<Node>()
-    private val sparks = ArrayList<Spark>()
-    private val motes = ArrayList<Mote>()
-    private var last: Node? = null
-    private var prev2: Node? = null
-    private var gap = 32f * d
-    private val nodeLife = 1700L
+    private val palDark = Pal(0xFFF2F8FF.toInt(), 0xFF70BDFF.toInt(), 0xFFDCEBFF.toInt(),
+        0xFF66F0FF.toInt(), 0xFFAEE6FF.toInt(), 0xFF7CFFC4.toInt(), 0xFF6FA3FF.toInt())
+    private val palLight = Pal(0xFF2F54C9.toInt(), 0xFF3F6CF0.toInt(), 0xFF3F6CF0.toInt(),
+        0xFF1493C2.toInt(), 0xFF3F6CF0.toInt(), 0xFF12A878.toInt(), 0xFF5B8CFF.toInt())
 
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val dots = ArrayList<P>()
+    private val motes = ArrayList<P>()
+    private val sparks = ArrayList<P>()
+    private val dust = ArrayList<P>()
+    private var last: P? = null
+    private var prev2: P? = null
+    private var gap = 24f * d
+    private var dying = false
+    private var gFade = 1f
+
+    private val tex = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val rect = RectF()
 
-    /** Bintang 4 sudut berlekuk, radius satuan. */
-    private val star = Path().apply {
-        moveTo(0f, -1f)
-        quadTo(0.10f, -0.10f, 1f, 0f)
-        quadTo(0.10f, 0.10f, 0f, 1f)
-        quadTo(-0.10f, 0.10f, -1f, 0f)
-        quadTo(-0.10f, -0.10f, 0f, -1f)
-        close()
+    override fun onLift() { PaimonAssets.playRelease() }
+
+    private fun spawnDot(x: Float, y: Float) {
+        val big = rnd() < 0.3f
+        val size = (if (big) 9f + rnd() * 5f else 5f + rnd() * 3.5f) * d
+        val ang = rnd() * 6.2832f
+        val sp = (2f + rnd() * 5f) * d
+        val branch = if (prev2 != null && rnd() < 0.28f) prev2 else null
+        val p = P(x, y, cos(ang) * sp, sin(ang) * sp - 3f * d, size,
+            1500f + rnd() * 900f, rnd() * 6.2832f, 0f, 0, last, branch)
+        dots.add(p)
+        if (dots.size > 64) dots.removeAt(0)
+        prev2 = last
+        last = p
+        gap = (18f + rnd() * 20f) * d
+        if (rnd() < 0.6f) spawnSpark(x, y)
+        if (rnd() < 0.5f) spawnMote(x, y)
     }
 
     private fun spawnSpark(x: Float, y: Float) {
-        if (sparks.size >= 90) return
+        if (sparks.size >= 60) return
         val ang = rnd() * 6.2832f
-        val dist = (7f + rnd() * 24f) * d
-        sparks.add(Spark(
-            x + kotlin.math.cos(ang) * dist, y + sin(ang) * dist,
-            (rnd() - 0.5f) * 10f * d, -(2f + rnd() * 10f) * d,
-            (3.2f + rnd() * 4.6f) * d, rnd() * 90f, (rnd() - 0.5f) * 110f,
-            520f + rnd() * 600f, rnd() * 6.2832f
-        ))
+        val dist = (8f + rnd() * 26f) * d
+        sparks.add(P(x + cos(ang) * dist, y + sin(ang) * dist,
+            (rnd() - 0.5f) * 8f * d, -(1f + rnd() * 6f) * d,
+            (9f + rnd() * 11f) * d, 1100f + rnd() * 1100f, rnd() * 6.2832f,
+            (rnd() - 0.5f) * 30f, (rnd() * 3f).toInt().coerceAtMost(2), null, null))
     }
 
     private fun spawnMote(x: Float, y: Float) {
-        if (motes.size >= 70) return
-        motes.add(Mote(
-            x + (rnd() - 0.5f) * 26f * d, y + (rnd() - 0.5f) * 26f * d,
-            (rnd() - 0.5f) * 8f * d, -(6f + rnd() * 16f) * d,
-            (0.9f + rnd() * 1.3f) * d, 900f + rnd() * 900f, rnd() * 6.2832f
-        ))
+        if (motes.size >= 50) return
+        motes.add(P(x + (rnd() - 0.5f) * 40f * d, y + (rnd() - 0.5f) * 40f * d,
+            (rnd() - 0.5f) * 5f * d, -(3f + rnd() * 9f) * d,
+            (2.6f + rnd() * 2.6f) * d, 1500f + rnd() * 1500f, rnd() * 6.2832f, 0f, 0, null, null))
     }
 
-    private fun addNode(x: Float, y: Float, t: Long) {
-        val big = rnd() < 0.34f
-        val r = (if (big) 4.3f + rnd() * 1.9f else 1.8f + rnd() * 1.3f) * d
-        val prev = last
-        // sesekali ikut tersambung ke simpul dua langkah sebelumnya: membentuk cabang / segitiga
-        val branch = if (prev2 != null && rnd() < 0.38f) prev2 else null
-        nodes.add(Node(x, y, t, big, r, rnd() * 6.2832f, prev, branch))
-        if (nodes.size > 70) nodes.removeAt(0)
-        prev2 = prev
-        last = nodes.last()
-        gap = (26f + rnd() * 22f) * d
-        repeat(2 + (rnd() * 2).toInt()) { spawnSpark(x, y) }
-        if (rnd() < 0.7f) spawnMote(x, y)
+    private fun spawnDust(x: Float, y: Float) {
+        if (dust.size >= 60) return
+        val ang = rnd() * 6.2832f
+        val sp = (6f + rnd() * 14f) * d
+        dust.add(P(x + (rnd() - 0.5f) * 10f * d, y + (rnd() - 0.5f) * 10f * d,
+            cos(ang) * sp, sin(ang) * sp - 6f * d,
+            (1.6f + rnd() * 2.2f) * d, 500f + rnd() * 300f, rnd() * 6.2832f, 0f,
+            (rnd() * 3f).toInt().coerceAtMost(2), null, null))
     }
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first) { last = null; prev2 = null; addNode(x, y, t); return }
+        if (first) { dying = false; gFade = 1f; last = null; prev2 = null; spawnDot(x, y); return }
         val l = last
-        if (l == null) { addNode(x, y, t); return }
-        if (hypot(x - l.x, y - l.y) >= gap) addNode(x, y, t)
-        else if (rnd() < 0.08f) spawnMote(x, y)
+        if (l == null || !l.alive) { last = null; prev2 = null; spawnDot(x, y); return }
+        val dx = x - l.x0
+        val dy = y - l.y0
+        val dist = hypot(dx, dy)
+        if (dist >= gap) {
+            // geser sedikit tegak lurus arah gerak supaya rasi bersudut (zig-zag), bukan lurus
+            val off = (rnd() - 0.5f) * 20f * d
+            val nx = -dy / dist
+            val ny = dx / dist
+            spawnDot(x + nx * off, y + ny * off)
+        } else if (rnd() < 0.05f) spawnMote(x, y)
     }
 
-    override fun hasLive() = nodes.isNotEmpty() || sparks.isNotEmpty() || motes.isNotEmpty()
+    override fun hasLive() = dots.isNotEmpty() || motes.isNotEmpty() || sparks.isNotEmpty() || dust.isNotEmpty()
 
-    /** 1 = baru lahir, 0 = padam; tetap penuh di awal lalu memudar. */
-    private fun life01(n: Node, now: Long): Float =
-        ((1f - (now - n.born) / nodeLife.toFloat()) * 1.6f).coerceIn(0f, 1f)
+    /** Selubung hidup: muncul cepat, bertahan, memudar di 45% terakhir umurnya. */
+    private fun env(p: P): Float {
+        val inn = (p.age / 140f).coerceIn(0f, 1f)
+        val out = ((1f - p.age / p.life) / 0.45f).coerceIn(0f, 1f)
+        return min(inn, out)
+    }
 
-    private fun edge(c: Canvas, from: Node?, to: Node, now: Long, lineCol: Int, glow: Int) {
-        if (from == null) return
-        val al = min(life01(from, now), life01(to, now))
-        if (al <= 0f) return
-        val g = ((now - to.born) / 150f).coerceIn(0f, 1f)
-        val grow = 1f - (1f - g) * (1f - g)                       // garis tumbuh dari simpul lama ke simpul baru
-        val ex = from.x + (to.x - from.x) * grow
-        val ey = from.y + (to.y - from.y) * grow
-        line.strokeWidth = 7f * d; line.color = withAlpha(glow, 0.13f * al); c.drawLine(from.x, from.y, ex, ey, line)
-        line.strokeWidth = 3.2f * d; line.color = withAlpha(glow, 0.30f * al); c.drawLine(from.x, from.y, ex, ey, line)
-        line.strokeWidth = 1.3f * d; line.color = withAlpha(lineCol, 0.95f * al); c.drawLine(from.x, from.y, ex, ey, line)
+    private fun drawTex(c: Canvas, bmp: android.graphics.Bitmap?, x: Float, y: Float, half: Float,
+                        filter: PorterDuffColorFilter, alpha: Float) {
+        if (bmp == null || alpha <= 0.01f) return
+        tex.colorFilter = filter
+        tex.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+        rect.set(x - half, y - half, x + half, y + half)
+        c.drawBitmap(bmp, null, rect, tex)
+    }
+
+    /** Garis tumbuh dari titik lama ke titik baru dalam ~160 ms. */
+    private fun grow(p: P): Float {
+        val q = 1f - (p.age / 160f).coerceIn(0f, 1f)
+        return 1f - q * q
+    }
+
+    private fun drawLink(c: Canvas, a: P, b: P, pal: Pal, g: Float) {
+        val al = min(env(a), env(b)) * gFade
+        if (al <= 0.01f) return
+        val ex = a.x + (b.x - a.x) * g
+        val ey = a.y + (b.y - a.y) * g
+        val dx = ex - a.x
+        val dy = ey - a.y
+        val len = hypot(dx, dy)
+        if (len < 1f) return
+        val bmp = PaimonAssets.line
+        if (bmp == null) {
+            line.strokeWidth = 1.4f * d; line.color = withAlpha(pal.glow, 0.9f * al); c.drawLine(a.x, a.y, ex, ey, line)
+            return
+        }
+        val w = 11f * d
+        tex.colorFilter = pal.lineF
+        tex.alpha = (al * 0.95f * 255f).toInt()
+        c.save()
+        c.translate(a.x, a.y)
+        c.rotate(Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
+        rect.set(0f, -w / 2f, len, w / 2f)
+        c.drawBitmap(bmp, null, rect, tex)
+        c.restore()
     }
 
     override fun render(c: Canvas, now: Long, dt: Long) {
         val onDark = ColorUtils.calculateLuminance(ink) > 0.5
-        val core = if (onDark) Color.WHITE else 0xFF2F54C9.toInt()
-        val lineCol = if (onDark) 0xFFE6F1FF.toInt() else 0xFF3F6CF0.toInt()
-        val glow = if (onDark) 0xFF6FA3FF.toInt() else 0xFF5B8CFF.toInt()
-        val orb = if (onDark) 0xFF3D7BFF.toInt() else 0xFF2E5BE8.toInt()
+        val pal = if (onDark) palDark else palLight
         val sec = dt / 1000f
 
-        nodes.removeAll { now - it.born >= nodeLife }
-        val lastAlive = last
-        if (lastAlive != null && now - lastAlive.born >= nodeLife) { last = null; prev2 = null }
+        // setelah jari dilepas semua partikel memudar bersama; jangan muncul lagi saat strokes dibersihkan
+        if (releasedAt >= 0L) { dying = true; gFade = fade(now) }
+        if (dying && gFade <= 0f) {
+            dots.clear(); motes.clear(); sparks.clear(); dust.clear(); last = null; prev2 = null
+            return
+        }
 
-        // garis penghubung (di bawah simpul)
-        for (n in nodes) { edge(c, n.a, n, now, lineCol, glow); edge(c, n.b, n, now, lineCol, glow) }
-
-        // garis tipis dari simpul terakhir ke ujung jari (rasi yang sedang digambar)
-        val h = head()
+        // ── perbarui posisi dan umur
+        for (list in arrayOf(dots, motes, sparks, dust)) {
+            var i = list.size - 1
+            while (i >= 0) {
+                val p = list[i]
+                p.age += dt
+                if (p.age >= p.life) { list.removeAt(i); i--; continue }
+                p.x += p.vx * sec; p.y += p.vy * sec
+                i--
+            }
+        }
         val l = last
-        if (h != null && l != null) {
-            val al = life01(l, now) * 0.55f
-            if (al > 0f) {
-                line.strokeWidth = 3f * d; line.color = withAlpha(glow, 0.16f * al); c.drawLine(l.x, l.y, h.x, h.y, line)
-                line.strokeWidth = 1.1f * d; line.color = withAlpha(lineCol, 0.9f * al); c.drawLine(l.x, l.y, h.x, h.y, line)
-            }
+        if (l != null && !l.alive) { last = null; prev2 = null }
+
+        // ── garis penghubung (di bawah titik)
+        for (p in dots) {
+            val a = p.prev
+            if (a != null && a.alive) drawLink(c, a, p, pal, grow(p))
+            val b = p.prev2
+            if (b != null && b.alive && p.prev2 !== p.prev) drawLink(c, b, p, pal, grow(p))
         }
 
-        // simpul bintang
-        for (n in nodes) {
-            val age = (now - n.born).toFloat()
-            val al = life01(n, now)
-            val u = ((age - 70f) / 240f).coerceIn(0f, 1f)          // muncul membesar dengan sedikit memantul
-            if (u <= 0f) continue
+        // ── butiran redup
+        for (m in motes) {
+            val al = env(m) * (0.5f + 0.5f * sin(m.age * 0.008f + m.phase)) * gFade
+            if (al <= 0.01f) continue
+            if (PaimonAssets.dot == null) {
+                fill.color = withAlpha(pal.glow, 0.7f * al); c.drawCircle(m.x, m.y, m.size * 0.5f, fill)
+            } else drawTex(c, PaimonAssets.dot, m.x, m.y, m.size / 0.27f / 2f, pal.blueF, 0.8f * al)
+        }
+
+        // ── titik rasi: cahaya lembut + tekstur titik berinti terang
+        for (p in dots) {
+            val al = env(p) * gFade
+            if (al <= 0.01f) continue
+            val u = (p.age / 240f).coerceIn(0f, 1f)
             val pop = 1f + 2.70158f * (u - 1f) * (u - 1f) * (u - 1f) + 1.70158f * (u - 1f) * (u - 1f)
-            val r = n.r * pop * (0.82f + 0.18f * sin(now * 0.009f + n.phase))
-            if (n.big) {
-                fill.color = withAlpha(glow, 0.12f * al); c.drawCircle(n.x, n.y, r * 4.2f, fill)
-                fill.color = withAlpha(glow, 0.28f * al); c.drawCircle(n.x, n.y, r * 2.5f, fill)
-                fill.color = withAlpha(orb, 0.95f * al); c.drawCircle(n.x, n.y, r * 1.25f, fill)
-                fill.color = withAlpha(core, al); c.drawCircle(n.x, n.y, r * 0.62f, fill)
+            val r = p.size * 0.5f * pop * (0.9f + 0.1f * sin(p.age * 0.007f + p.phase))
+            fill.color = withAlpha(pal.glow, 0.10f * al); c.drawCircle(p.x, p.y, r * 3.4f, fill)
+            fill.color = withAlpha(pal.glow, 0.24f * al); c.drawCircle(p.x, p.y, r * 1.9f, fill)
+            if (PaimonAssets.dot == null) {
+                fill.color = withAlpha(Color.WHITE, al); c.drawCircle(p.x, p.y, r, fill)
             } else {
-                fill.color = withAlpha(glow, 0.16f * al); c.drawCircle(n.x, n.y, r * 3.4f, fill)
-                fill.color = withAlpha(glow, 0.36f * al); c.drawCircle(n.x, n.y, r * 2f, fill)
-                fill.color = withAlpha(core, al); c.drawCircle(n.x, n.y, r, fill)
+                drawTex(c, PaimonAssets.dot, p.x, p.y, r / 0.27f, pal.blueF, 0.95f * al)
+                drawTex(c, PaimonAssets.dot, p.x, p.y, r * 0.62f / 0.27f, pal.coreF, al)
             }
         }
 
-        // butiran cahaya melayang
-        var i = motes.size - 1
-        while (i >= 0) {
-            val m = motes[i]
-            m.age += dt
-            if (m.age >= m.life) { motes.removeAt(i); i--; continue }
-            m.x += m.vx * sec; m.y += m.vy * sec
-            val p = m.age / m.life
-            val al = sin(3.14159265f * p).coerceAtLeast(0f) * (0.6f + 0.4f * sin(m.age * 0.012f + m.phase))
-            fill.color = withAlpha(glow, 0.22f * al); c.drawCircle(m.x, m.y, m.r * 3f, fill)
-            fill.color = withAlpha(core, al); c.drawCircle(m.x, m.y, m.r, fill)
-            i--
+        // ── kilau bintang
+        for (s in sparks) {
+            val e = env(s)
+            val tw = 0.55f + 0.45f * sin(s.age * 0.012f + s.phase)
+            val al = e * tw * gFade
+            if (al <= 0.01f) continue
+            val sz = s.size * (0.6f + 0.4f * e)
+            val bmp = PaimonAssets.sparkle
+            if (bmp == null) {
+                fill.color = withAlpha(pal.glow, al); c.drawCircle(s.x, s.y, sz * 0.18f, fill)
+            } else {
+                c.save()
+                c.rotate(s.rot, s.x, s.y)
+                drawTex(c, bmp, s.x, s.y, sz, pal.sparkF[s.tone], al)
+                c.restore()
+            }
         }
 
-        // kilau bintang 4 sudut
-        i = sparks.size - 1
-        while (i >= 0) {
-            val s = sparks[i]
-            s.age += dt
-            if (s.age >= s.life) { sparks.removeAt(i); i--; continue }
-            s.x += s.vx * sec; s.y += s.vy * sec; s.rot += s.rotV * sec
-            val p = s.age / s.life
-            val env = sin(3.14159265f * p).coerceAtLeast(0f).pow(0.7f)
-            val tw = 0.7f + 0.3f * sin(s.age * 0.02f + s.phase)
-            val sz = s.size * env
-            if (sz < 0.3f) { i--; continue }
-            fill.color = withAlpha(glow, 0.20f * env * tw); c.drawCircle(s.x, s.y, sz * 1.05f, fill)
-            c.save()
-            c.translate(s.x, s.y); c.rotate(s.rot); c.scale(sz, sz)
-            fill.color = withAlpha(core, tw); c.drawPath(star, fill)
-            c.restore()
-            i--
+        // ── debu hijau-biru di ujung jari
+        for (u in dust) {
+            val al = env(u) * gFade
+            if (al <= 0.01f) continue
+            if (PaimonAssets.dot == null) {
+                fill.color = withAlpha(pal.glow, al); c.drawCircle(u.x, u.y, u.size * 0.5f, fill)
+            } else drawTex(c, PaimonAssets.dot, u.x, u.y, u.size / 0.27f / 2f, pal.dustF[u.tone], al)
         }
 
-        // ujung jari: orb berdenyut + kilau yang sesekali lepas
+        // ── ujung jari: orb berdenyut
+        val h = head()
         if (h != null) {
-            val pulse = 0.85f + 0.15f * sin(now * 0.012f)
-            fill.color = withAlpha(glow, 0.16f); c.drawCircle(h.x, h.y, 15f * d * pulse, fill)
-            fill.color = withAlpha(glow, 0.34f); c.drawCircle(h.x, h.y, 8f * d * pulse, fill)
-            fill.color = withAlpha(core, 0.95f); c.drawCircle(h.x, h.y, 3.3f * d, fill)
-            if (rnd() < sec * 9f) spawnSpark(h.x, h.y)
+            val pulse = 0.88f + 0.12f * sin(now * 0.012f)
+            fill.color = withAlpha(pal.glow, 0.16f); c.drawCircle(h.x, h.y, 16f * d * pulse, fill)
+            fill.color = withAlpha(pal.glow, 0.32f); c.drawCircle(h.x, h.y, 8.5f * d * pulse, fill)
+            if (PaimonAssets.dot == null) {
+                fill.color = withAlpha(Color.WHITE, 0.95f); c.drawCircle(h.x, h.y, 3.4f * d, fill)
+            } else drawTex(c, PaimonAssets.dot, h.x, h.y, 3.6f * d / 0.27f, pal.coreF, 0.95f)
+            if (rnd() < sec * 18f) spawnDust(h.x, h.y)
+            if (rnd() < sec * 4f) spawnSpark(h.x, h.y)
         }
     }
 }
