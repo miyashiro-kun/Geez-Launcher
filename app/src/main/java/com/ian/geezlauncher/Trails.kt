@@ -3055,8 +3055,8 @@ class FlagTrail(d: Float) : Trail(d) {
     // Bintang (kecil, sedang, besar) dipatok pada jarak tetap dari tiang dalam dp, jadi tetap di dekat ujung sentuh
     // walau bendera dipanjangkan. Makin dekat tiang makin besar.
     private val starPos = floatArrayOf(101f, 80f, 50f)
-    private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f)      // panjang lengan searah bendera (dp)
-    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f)       // panjang lengan tegak lurus (× setengah lebar)
+    private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f)      // panjang lengan sumbu panjang / vertikal (dp)
+    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f)       // panjang lengan sumbu pendek / horizontal (× setengah lebar)
 
     // ── gradasi: semua dibuat sekali pada ruang satuan 0..1 (pangkal → ujung), lalu diposisikan tiap frame lewat matriks ──
     private fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
@@ -3274,7 +3274,7 @@ class FlagTrail(d: Float) : Trail(d) {
         fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.35f * a); c.drawCircle(hx, hy, 12f * d, fill)
         fill.color = withAlpha(Color.WHITE, a); c.drawCircle(hx, hy, 3.6f * d, fill)
 
-        // tiga bintang 4 sudut: kecil → sedang → besar menuju tiang, saling bertumpuk
+        // tiga bintang 4 sudut (lengan vertikal lebih panjang): kecil → sedang → besar menuju tiang, saling bertumpuk
         for (idx in 0 until 3) {
             val fi = (starPos[idx] * d / len).coerceAtMost(0.9f) * (n - 1)
             val i0 = fi.toInt().coerceIn(0, n - 2)
@@ -3282,10 +3282,9 @@ class FlagTrail(d: Float) : Trail(d) {
             val f = fi - i0
             val sx = cx[i0] + (cx[i1] - cx[i0]) * f
             val sy = cy[i0] + (cy[i1] - cy[i0]) * f
-            var tx = cx[i1] - cx[i0]
-            var ty = cy[i1] - cy[i0]
-            val l = hypot(tx, ty)
-            if (l < 0.001f) { tx = -ux; ty = -uy } else { tx /= l; ty /= l }
+            // sumbu panjang selalu tegak (vertikal layar), apa pun arah bendera
+            val tx = 0f
+            val ty = -1f
             val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
             val at = starArm[idx] * d * pulse
             val bn = starBn[idx] * hw * pulse * ws[i0]
@@ -3298,7 +3297,7 @@ class FlagTrail(d: Float) : Trail(d) {
         }
     }
 
-    /** Bintang 4 sudut berlekuk (kurva kuadrat dengan titik kontrol dekat pusat), sumbu panjang searah (tx, ty). */
+    /** Bintang 4 sudut berlekuk (kurva kuadrat dengan titik kontrol dekat pusat), sumbu panjang searah (tx, ty); dipanggil dengan arah tegak sehingga lengan vertikal lebih panjang. */
     private fun star(x: Float, y: Float, tx: Float, ty: Float, at: Float, bn: Float) {
         val nx = -ty
         val ny = tx
