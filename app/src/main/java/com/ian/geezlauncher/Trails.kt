@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Path
 import android.graphics.Shader
@@ -22,7 +23,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Empat puluh lima jenis jejak gestur. */
+/** Empat puluh enam jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -68,7 +69,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
     FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, pangkalnya membulat dengan tiga bintang 4 sudut, ujungnya berkobar jadi api bercahaya yang warnanya terus bergeser."),
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
-    PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\".");
+    PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
+    RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -125,6 +127,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
             FLAG -> FlagTrail(density)
             SLASH -> SlashTrail(density)
             PAIMON -> PaimonTrail(density)
+            RASENGAN -> RasenganTrail(density)
         }
         trail.configure(cfg)
         return trail
@@ -3876,5 +3879,346 @@ class PaimonTrail(d: Float) : Trail(d) {
             if (rnd() < sec * 18f) spawnDust(h.x, h.y)
             if (rnd() < sec * 4f) spawnSpark(h.x, h.y)
         }
+    }
+}
+
+// ───────────────────────── 46. Rasengan ─────────────────────────
+
+/**
+ * Rasengan ala Naruto: bola chakra biru muda yang berputar seperti tornado mini dengan inti putih, dikelilingi
+ * cincin pijar bergerigi halus dan kilau sinar. Titik sentuh jadi pusat bola.
+ * Saat digerakkan cepat, bola meninggalkan jejak seperti rekaman kamera pada bola berpijar (long exposure):
+ * pita cahaya yang meruncing, berisi untaian heliks yang berputar dan garis arus halus, ditambah percikan chakra
+ * yang terhempas ke belakang.
+ */
+class RasenganTrail(d: Float) : Trail(d) {
+    override val fadeMs = 450L
+
+    private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float, val white: Boolean) { var age = 0f }
+
+    /** Satu goresan arus di permukaan bola: heliks pendek (lintang [lat] berubah pelan sebesar [kappa]) yang berputar. */
+    private class Streak(val lat: Float, val kappa: Float, val span: Float, val speed: Float, val off: Float, val tone: Int, val w: Float)
+
+    private val rad = 21f * d                    // jari-jari bola
+    private val tau = 6.2831855f
+    private val win = 560f                       // umur jejak pita (ms, sebelum diskalakan panjang jejak)
+    private val maxP = 140
+
+    private fun col(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
+
+    // ── gradasi (dibuat sekali di sekitar titik asal; kanvas digeser ke titik sentuh saat menggambar)
+    private val haloShader = RadialGradient(0f, 0f, rad * 2.3f,
+        intArrayOf(col(0x60, 0x9FD8F5), col(0x60, 0x9FD8F5), col(0x70, 0xA8DDF8), col(0x30, 0x7FC0F0), col(0x12, 0x6BB0EC), col(0x00, 0x6BB0EC)),
+        floatArrayOf(0f, 0.40f, 0.48f, 0.64f, 0.84f, 1f), Shader.TileMode.CLAMP)
+    private val bodyShader = RadialGradient(0f, 0f, rad,
+        intArrayOf(col(0xFF, 0xF4FCFF), col(0xFF, 0xB5DEFF), col(0xFF, 0x78B8F5), col(0xFF, 0x4F94E4), col(0xFF, 0x8CC4FF)),
+        floatArrayOf(0f, 0.30f, 0.70f, 0.93f, 1f), Shader.TileMode.CLAMP)
+    private val coreShader = RadialGradient(0f, 0f, rad * 0.75f,
+        intArrayOf(col(0xFF, 0xFFFFFF), col(0xB0, 0xE8F8FF), col(0x00, 0xBFE6FF)),
+        floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+    private val clip = Path().apply { addCircle(0f, 0f, rad * 0.985f, Path.Direction.CW) }
+
+    private val streaks: List<Streak> = run {
+        val r = Random(11)
+        List(28) { i ->
+            Streak(
+                lat = r.nextFloat() * 1.7f - 0.85f,
+                kappa = (if (r.nextBoolean()) 1f else -1f) * (0.12f + r.nextFloat() * 0.4f),
+                span = 0.9f + r.nextFloat() * 1.1f,
+                speed = 1.8f + r.nextFloat() * 3.2f,
+                off = r.nextFloat() * tau,
+                tone = if (i % 5 == 0) 2 else if (i % 2 == 0) 0 else 1,
+                w = 1.0f + r.nextFloat() * 1.3f
+            )
+        }
+    }
+    private val streakColors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFD6F0FF.toInt(), 0xFF3E86E0.toInt())
+
+    // lapisan pita jejak: halo, badan, bagian dalam, inti
+    private val layF = floatArrayOf(1.9f, 1f, 0.52f, 0.2f)
+    private val layA = floatArrayOf(0.12f, 0.30f, 0.34f, 0.55f)
+    private val layC = intArrayOf(0xFF4F96EA.toInt(), 0xFF86C6FF.toInt(), 0xFFCFEEFF.toInt(), 0xFFFFFFFF.toInt())
+    private val lineOff = floatArrayOf(-0.6f, 0f, 0.6f)
+
+    private val rx = FloatArray(maxP)
+    private val ry = FloatArray(maxP)
+    private val sx = FloatArray(maxP)
+    private val sy = FloatArray(maxP)
+    private val nx = FloatArray(maxP)
+    private val ny = FloatArray(maxP)
+    private val hwid = FloatArray(maxP)
+    private val kk = FloatArray(maxP)
+
+    private val sparks = ArrayList<Spark>()
+    private val rib = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private var clock = 0f                       // detik sejak jejak dibuat (dipakai semua animasi putar)
+    private var hx = 0f
+    private var hy = 0f
+    private var haveHead = false
+    private var dirX = 1f
+    private var dirY = 0f
+    private var spd = 0f
+    private var acc = 0f
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { haveHead = false; spd = 0f }
+    }
+
+    override fun hasLive() = sparks.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val a = fade(now)
+        val sec = dt / 1000f
+        clock += sec
+        val last = strokes.lastOrNull()?.pts?.lastOrNull()
+        if (a > 0f) drawRibbons(c, now, a)
+        if (last != null && a > 0f) {
+            if (!haveHead) { haveHead = true; hx = last.x; hy = last.y }
+            val mx = last.x - hx
+            val my = last.y - hy
+            val mv = hypot(mx, my)
+            if (sec > 0f) spd += (mv / sec / d - spd) * min(1f, sec * 6f)
+            if (mv > 0.5f * d) {
+                val blend = min(1f, sec * 8f)
+                dirX += (mx / mv - dirX) * blend
+                dirY += (my / mv - dirY) * blend
+                val l = hypot(dirX, dirY)
+                if (l > 0.001f) { dirX /= l; dirY /= l }
+            }
+            hx = last.x; hy = last.y
+            if (releasedAt < 0L && a > 0.5f) spawn(sec)
+        }
+        drawSparks(c, sec)
+        if (last != null && a > 0f) drawHead(c, a)
+    }
+
+    /** Pita cahaya di belakang bola, meruncing ke ekor, dengan untaian heliks dan garis arus di dalamnya. */
+    private fun drawRibbons(c: Canvas, now: Long, a: Float) {
+        fill.shader = null
+        for (s in strokes) {
+            val p = s.pts
+            var m = 0
+            var i = p.size - 1
+            while (i >= 0 && m < maxP) {
+                val q = p[i]
+                val age = max(0L, now - q.t).toFloat()
+                if (age >= win) break
+                if (m == 0 || hypot(q.x - rx[m - 1], q.y - ry[m - 1]) >= 2.5f * d) {
+                    rx[m] = q.x; ry[m] = q.y; kk[m] = 1f - age / win
+                    m++
+                }
+                i--
+            }
+            if (m < 3) continue
+            // haluskan, lalu hitung normal dan lebar
+            for (j in 0 until m) {
+                if (j == 0 || j == m - 1) { sx[j] = rx[j]; sy[j] = ry[j] }
+                else {
+                    sx[j] = rx[j - 1] * 0.25f + rx[j] * 0.5f + rx[j + 1] * 0.25f
+                    sy[j] = ry[j - 1] * 0.25f + ry[j] * 0.5f + ry[j + 1] * 0.25f
+                }
+            }
+            for (j in 0 until m) {
+                val j0 = if (j > 0) j - 1 else 0
+                val j1 = if (j < m - 1) j + 1 else m - 1
+                var tx = sx[j1] - sx[j0]
+                var ty = sy[j1] - sy[j0]
+                val l = hypot(tx, ty)
+                if (l < 0.001f) { tx = 1f; ty = 0f } else { tx /= l; ty /= l }
+                nx[j] = -ty; ny[j] = tx
+                hwid[j] = rad * 0.92f * (0.10f + 0.90f * kk[j].pow(0.9f))
+            }
+            // badan pita: potongan-potongan beralpha berbeda supaya memudar mulus ke ekor
+            val nb = min(14, m - 1)
+            for (b in 0 until nb) {
+                val i0 = b * (m - 1) / nb
+                val i1 = (b + 1) * (m - 1) / nb
+                if (i1 <= i0) continue
+                val al = a * kk[(i0 + i1) / 2].pow(0.75f)
+                for (L in 0 until 4) {
+                    val f = layF[L]
+                    rib.rewind()
+                    rib.moveTo(sx[i0] + nx[i0] * hwid[i0] * f, sy[i0] + ny[i0] * hwid[i0] * f)
+                    for (j in i0 + 1..i1) rib.lineTo(sx[j] + nx[j] * hwid[j] * f, sy[j] + ny[j] * hwid[j] * f)
+                    for (j in i1 downTo i0) rib.lineTo(sx[j] - nx[j] * hwid[j] * f, sy[j] - ny[j] * hwid[j] * f)
+                    rib.close()
+                    fill.color = withAlpha(layC[L], layA[L] * al)
+                    c.drawPath(rib, fill)
+                }
+            }
+            // garis arus lurus yang halus (bekas putaran saat direkam)
+            line.strokeWidth = 1.1f * d
+            for (fo in lineOff) {
+                for (j in 1 until m) {
+                    val x0 = sx[j - 1] + nx[j - 1] * hwid[j - 1] * fo
+                    val y0 = sy[j - 1] + ny[j - 1] * hwid[j - 1] * fo
+                    val x1 = sx[j] + nx[j] * hwid[j] * fo
+                    val y1 = sy[j] + ny[j] * hwid[j] * fo
+                    line.color = withAlpha(0xFFE6F6FF.toInt(), 0.30f * kk[j].pow(0.9f) * a)
+                    c.drawLine(x0, y0, x1, y1, line)
+                }
+            }
+            // untaian heliks: gelombang yang mengalir dari bola ke ekor
+            for (q in 0 until 3) {
+                var dist = 0f
+                var px = sx[0]
+                var py = sy[0]
+                for (j in 0 until m) {
+                    if (j > 0) dist += hypot(sx[j] - sx[j - 1], sy[j] - sy[j - 1])
+                    val off = sin(dist / (7f * d) - clock * 9f + q * 2.094f) * hwid[j] * 0.78f
+                    val x = sx[j] + nx[j] * off
+                    val y = sy[j] + ny[j] * off
+                    if (j > 0) {
+                        line.strokeWidth = 1.5f * d
+                        line.color = withAlpha(if (q == 1) 0xFFFFFFFF.toInt() else 0xFFCFEEFF.toInt(), 0.62f * kk[j].pow(0.8f) * a)
+                        c.drawLine(px, py, x, y, line)
+                    }
+                    px = x; py = y
+                }
+            }
+        }
+    }
+
+    /** Percikan chakra keluar dari sekitar bola, lalu terhempas ke belakang (berlawanan arah gerak). */
+    private fun spawn(sec: Float) {
+        acc += sec * 34f
+        while (acc >= 1f) {
+            acc -= 1f
+            if (sparks.size >= 90) break
+            val ang = rnd() * tau
+            val rr = rad * (1.0f + rnd() * 0.55f)
+            val back = (24f + rnd() * 60f + min(spd, 1500f) * 0.06f) * d
+            val tang = (rnd() - 0.5f) * 40f * d
+            sparks.add(Spark(
+                hx + cos(ang) * rr, hy + sin(ang) * rr,
+                -dirX * back - sin(ang) * tang + cos(ang) * 8f * d,
+                -dirY * back + cos(ang) * tang + sin(ang) * 8f * d - 6f * d * rnd(),
+                380f + rnd() * 620f, (0.8f + rnd() * 1.5f) * d, rnd() < 0.25f
+            ))
+        }
+    }
+
+    private fun drawSparks(c: Canvas, sec: Float) {
+        fill.shader = null
+        var i = sparks.size - 1
+        while (i >= 0) {
+            val s = sparks[i]
+            s.age += sec * 1000f
+            if (s.age >= s.life) { sparks.removeAt(i); i--; continue }
+            s.vx *= (1f - 1.1f * sec).coerceAtLeast(0f)
+            s.vy *= (1f - 1.1f * sec).coerceAtLeast(0f)
+            s.x += s.vx * sec; s.y += s.vy * sec
+            val p = s.age / s.life
+            val al = min(s.age / 80f, 1f) * (1f - p)
+            val r = s.r * (1f - 0.4f * p)
+            val colr = if (s.white) 0xFFFFFFFF.toInt() else 0xFFBFE6FF.toInt()
+            fill.color = withAlpha(0xFF7FC0F0.toInt(), 0.22f * al); c.drawCircle(s.x, s.y, r * 2.8f, fill)
+            fill.color = withAlpha(colr, al); c.drawCircle(s.x, s.y, r, fill)
+            i--
+        }
+    }
+
+    /** Bola Rasengan di titik sentuh: pijar, sinar, cincin bergerigi, badan biru dengan pusaran, inti putih. */
+    private fun drawHead(c: Canvas, a: Float) {
+        val sc = 0.85f + 0.15f * a
+        val pulse = 0.9f + 0.1f * sin(clock * 9f)
+        c.save()
+        c.translate(hx, hy)
+        c.scale(sc, sc)
+
+        // pijar luar yang lembut
+        fill.shader = haloShader
+        fill.color = withAlpha(Color.WHITE, a * (0.85f + 0.15f * pulse))
+        c.drawCircle(0f, 0f, rad * 2.3f, fill)
+
+        // sinar silang tipis (memanjang, memudar ke ujung)
+        val rayA = clock * 0.35f + 0.7f
+        for (q in 0 until 4) {
+            val ang = rayA + q * 1.5708f
+            val reach = rad * (if (q % 2 == 0) 3.4f else 2.6f) * (0.85f + 0.15f * sin(clock * 5f + q))
+            val ca = cos(ang)
+            val sa = sin(ang)
+            for (st in 0 until 3) {
+                val f = 1f - st / 3f
+                val e = rad * 1.1f + (reach - rad * 1.1f) * f
+                line.strokeWidth = 1.6f * d
+                line.color = withAlpha(0xFFDFF4FF.toInt(), 0.12f * a)
+                c.drawLine(ca * rad * 1.1f, sa * rad * 1.1f, ca * e, sa * e, line)
+            }
+        }
+
+        // cincin garis-garis pendek yang berkilau (seperti pada gambar acuan)
+        val nT = 72
+        val rot = clock * 0.25f
+        line.strokeWidth = 1.3f * d
+        for (i in 0 until nT) {
+            val ang = i * tau / nT + rot
+            val n = 0.5f + 0.5f * sin(i * 2.7f + clock * 3f + sin(i * 1.3f) * 2f)
+            val r0 = rad * 1.30f
+            val r1 = r0 + rad * (0.10f + 0.22f * n)
+            val ca = cos(ang)
+            val sa = sin(ang)
+            line.color = withAlpha(0xFFCDEBFF.toInt(), (0.12f + 0.38f * n) * a)
+            c.drawLine(ca * r0, sa * r0, ca * r1, sa * r1, line)
+        }
+
+        // badan bola + pusaran tornado di dalamnya (dipotong bulat)
+        c.save()
+        c.clipPath(clip)
+        fill.shader = bodyShader
+        fill.color = withAlpha(Color.WHITE, a)
+        c.drawCircle(0f, 0f, rad, fill)
+        fill.shader = null
+
+        val tilt = -0.45f + 0.15f * sin(clock * 1.7f)
+        val tc = cos(tilt)
+        val tsn = sin(tilt)
+        val rr = rad * 0.97f
+        for (st in streaks) {
+            var px = 0f
+            var py = 0f
+            var pz = 0f
+            for (k in 0..7) {
+                val u = k / 7f
+                val lam = st.off + clock * st.speed + st.span * u
+                val phi = (st.lat + st.kappa * (u - 0.5f) * st.span).coerceIn(-1.25f, 1.25f)
+                val cp = cos(phi)
+                val xl = cp * sin(lam)
+                val yl = sin(phi)
+                val z = cp * cos(lam)
+                val x = (xl * tc - yl * tsn) * rr
+                val y = (xl * tsn + yl * tc) * rr
+                if (k > 0) {
+                    val depth = (z + pz) * 0.5f
+                    val vis = if (depth > 0f) 0.35f + 0.65f * depth else 0.10f
+                    val env = sin((u - 0.07f) * 3.1416f).coerceAtLeast(0f)
+                    val strong = if (st.tone == 2) 0.45f else 0.85f
+                    line.strokeWidth = st.w * d * (0.6f + 0.4f * max(depth, 0f))
+                    line.color = withAlpha(streakColors[st.tone], vis * env * strong * a)
+                    c.drawLine(px, py, x, y, line)
+                }
+                px = x; py = y; pz = z
+            }
+        }
+
+        // inti putih berdenyut
+        fill.shader = coreShader
+        fill.color = withAlpha(Color.WHITE, a)
+        c.drawCircle(0f, 0f, rad * 0.75f * pulse, fill)
+        fill.shader = null
+        c.restore()
+
+        // tepi bola
+        line.strokeWidth = 1.6f * d
+        line.color = withAlpha(0xFFE8F6FF.toInt(), 0.40f * a)
+        c.drawCircle(0f, 0f, rad, line)
+        line.strokeWidth = 4f * d
+        line.color = withAlpha(0xFFA8DDF8.toInt(), 0.14f * a)
+        c.drawCircle(0f, 0f, rad + 2f * d, line)
+
+        c.restore()
     }
 }
