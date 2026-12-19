@@ -108,6 +108,8 @@ object I18n {
         "trail.title" to r("Jejak gestur", "Jejak gestur", "ジェスチャーの軌跡", "Jesuchā no kiseki", "Gesture trail"),
         "trail.link_sub" to r("{0} · efek saat kamu menggambar di layar utama", "{0} · efek nalika sampeyan nggambar ing layar utama", "{0} · ホーム画面で描くときのエフェクト", "{0} · Hōmu gamen de kaku toki no efekuto", "{0} · effect while you draw on the home screen"),
         "trail.try" to r("Coba gambar di sini", "Coba nggambar ing kene", "ここで描いてみよう", "Koko de egaite miyō", "Try drawing here"),
+        "trail.special" to r("Special trails", "Special trails", "Special trails", "Special trails", "Special trails"),
+        "trail.geez" to r("Geez Trails", "Geez Trails", "Geez Trails", "Geez Trails", "Geez Trails"),
         "trail.pick" to r("Ketuk gaya untuk memakainya", "Ketok gaya kanggo nganggo", "タップしてスタイルを選ぶ", "Tappu shite sutairu o erabu", "Tap a style to use it"),
         "trail.custom" to r("Sesuaikan", "Sesuaikna", "カスタマイズ", "Kasutamaizu", "Customize"),
         "tc.color" to r("Warna", "Werna", "色", "Iro", "Color"),
