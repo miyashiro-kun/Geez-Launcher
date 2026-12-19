@@ -3007,16 +3007,16 @@ class FlagTrail(d: Float) : Trail(d) {
 
     private val n = 48                       // jumlah ruas sepanjang bendera
     private val k = 5                        // jumlah gumpalan plasma di ujung (lebar, saling menimpa)
-    private val len = 300f * d
+    private val len = 200f * d
     private val hw = 22f * d                 // setengah lebar bendera
     private val u0 = 0.58f                   // di sini badan mulai terpecah jadi lidah api
     private val tau = 6.2831855f
 
-    /** Pangkal bendera sedikit membulat: lebar mengecil halus ke arah jari. */
+    /** Pangkal bendera (ujung titik sentuh) berupa persegi panjang bersudut membulat, radius 10dp. */
     private val roundEnv = FloatArray(n) { i ->
         val s = i * len / (n - 1)
-        val r = 16f * d
-        if (s >= r) 1f else { val q = (r - s) / r; max(0.62f, sqrt(1f - q * q)) }
+        val r = 10f * d
+        if (s >= r) 1f else { val q = r - s; ((hw - r + sqrt(r * r - q * q)) / hw).coerceIn(0.1f, 1f) }
     }
 
     // rantai fisika (ikut jari) dan hasil setelah dikibarkan
@@ -3079,18 +3079,20 @@ class FlagTrail(d: Float) : Trail(d) {
     private val inner = grad(
         floatArrayOf(0f, 0.48f, 0.68f, 1f),
         intArrayOf(argb(0xFF, 0x0F2250), argb(0xFF, 0x0F2250), argb(0x00, 0x0F2250), argb(0x00, 0x0F2250)))
-    // plasma: biru tua → biru royal → biru terang → biru langit → biru muda berpendar di ujung (tanpa ungu/merah muda)
+    // Kobaran api biru: empat lapis bersarang (makin ke dalam makin pendek & makin terang), bukan satu gradasi linear.
+    // Tepi luar biru tua, lalu biru terang, lalu biru langit, dan inti biru sangat muda.
     private val flame = grad(
-        floatArrayOf(0f, 0.40f, 0.50f, 0.62f, 0.74f, 0.86f, 1f),
-        intArrayOf(
-            argb(0x00, 0x2A4BDB), argb(0x00, 0x2A4BDB), argb(0xB0, 0x2F54F0), argb(0xD8, 0x3C7BFF),
-            argb(0xF0, 0x4F9CFF), argb(0xF4, 0x7CC8FF), argb(0xE0, 0xB8F0FF)))
-    // inti panas: putih kebiruan yang menyala di tengah kobaran
-    private val hot = grad(
-        floatArrayOf(0f, 0.5f, 0.68f, 0.80f, 0.92f, 1f),
-        intArrayOf(
-            argb(0x00, 0xE1F5FE), argb(0x00, 0xE1F5FE), argb(0xA0, 0xB3E5FC), argb(0xD0, 0xFFFFFF),
-            argb(0x90, 0x80DEEA), argb(0x30, 0x80DEEA)))
+        floatArrayOf(0f, 0.42f, 0.55f, 0.75f, 1f),
+        intArrayOf(argb(0x00, 0x2538C8), argb(0x00, 0x2538C8), argb(0xC0, 0x2538C8), argb(0xE0, 0x2F5BFF), argb(0xE0, 0x3A78FF)))
+    private val flameMid = grad(
+        floatArrayOf(0f, 0.45f, 0.58f, 0.80f, 1f),
+        intArrayOf(argb(0x00, 0x3C7BFF), argb(0x00, 0x3C7BFF), argb(0xB0, 0x3C7BFF), argb(0xE8, 0x4F9CFF), argb(0xF0, 0x6DB6FF)))
+    private val flameCore = grad(
+        floatArrayOf(0f, 0.52f, 0.66f, 0.85f, 1f),
+        intArrayOf(argb(0x00, 0x7CC8FF), argb(0x00, 0x7CC8FF), argb(0xB0, 0x7CC8FF), argb(0xE8, 0xA8E4FF), argb(0xF0, 0xC8F2FF)))
+    private val flameHot = grad(
+        floatArrayOf(0f, 0.62f, 0.78f, 1f),
+        intArrayOf(argb(0x00, 0xB8F0FF), argb(0x00, 0xB8F0FF), argb(0x90, 0xB8F0FF), argb(0xC0, 0xD6F6FF)))
     private val shM = Matrix()
     private var flagLen = len
     private var flagDeg = 0f
@@ -3191,7 +3193,7 @@ class FlagTrail(d: Float) : Trail(d) {
             val bias = 1f - v * v                                      // lidah tengah paling panjang
             val flick = 0.5f + 0.5f * sin(t * 0.0075f + j * 2.3f + sin(t * 0.003f + j) * 1.6f)
             val flick2 = 0.5f + 0.5f * sin(t * 0.0123f + j * 1.1f)
-            ends[j] = (u0 + (1f - u0) * (0.5f + 0.5f * (0.35f * bias + 0.45f * flick + 0.20f * flick2))).coerceAtMost(1f)
+            ends[j] = (u0 + (1f - u0) * (0.72f + 0.28f * (0.55f * bias + 0.30f * flick + 0.15f * flick2))).coerceAtMost(1f)
             val i = (ends[j] * (n - 1)).toInt().coerceIn(0, n - 1)
             val u = i / (n - 1f)
             val lat = v * hw * 0.65f + sway(j, u, t)
@@ -3264,23 +3266,18 @@ class FlagTrail(d: Float) : Trail(d) {
         pass(c, 1f, 16f * d, glowOuter, 0.16f * a, t)                      // halo luar (pendar biru di ujung)
         pass(c, 1f, 7f * d, glowOuter, 0.26f * a, t)                       // halo dalam
         pass(c, 1f, 0f, navy, a, t)                                        // badan navy, memudar di bagian api
-        // api: warna bergeser dan meregang terus-menerus
-        pass(c, 1f, 0f, flame, 0.95f * a, t, 0.10f * sin(t * 0.0016f), 1f + 0.06f * sin(t * 0.0011f))
-        pass(c, 0.62f, 0f, hot, 0.9f * a, t, -0.08f * sin(t * 0.0021f + 1f), 1f + 0.05f * sin(t * 0.0014f + 2f))
+        val sh1 = 0.04f * sin(t * 0.0016f)
+        pass(c, 1f, 0f, flame, 0.95f * a, t, sh1)                          // lapis luar: biru tua
+        pass(c, 0.80f, 0f, flameMid, 0.92f * a, t, -sh1)                   // biru terang
+        pass(c, 0.58f, 0f, flameCore, 0.90f * a, t, sh1)                   // biru langit
+        pass(c, 0.34f, 0f, flameHot, 0.85f * a, t, -sh1)                   // inti biru sangat muda
 
         // cahaya lembut di ujung tiap lidah api
         for (j in 0 until k) {
             fill.color = withAlpha(0xFF8FEFFF.toInt(), 0.20f * a); c.drawCircle(tipX[j], tipY[j], 4.5f * d, fill)
         }
 
-        // tiang di ujung jari
-        val ex = nrx[0] * (hw + 8f * d)
-        val ey = nry[0] * (hw + 8f * d)
-        line.strokeWidth = 2.4f * d
-        line.color = withAlpha(0xFFBFD3FF.toInt(), a)
-        c.drawLine(cx[0] - ex, cy[0] - ey, cx[0] + ex, cy[0] + ey, line)
-        fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.35f * a); c.drawCircle(hx, hy, 12f * d, fill)
-        fill.color = withAlpha(Color.WHITE, a); c.drawCircle(hx, hy, 3.6f * d, fill)
+        // ujung titik sentuh: cukup sudut membulat (lihat roundEnv), tanpa tiang atau titik
 
         // tiga bintang 4 sudut yang MENYATU dengan bendera: digambar di koordinat bendera (sepanjang, selebar), jadi
         // melengkung mengikuti gelombang kibar. Lengan panjang melintang lebar bendera (tegak), lengan pendek searah
