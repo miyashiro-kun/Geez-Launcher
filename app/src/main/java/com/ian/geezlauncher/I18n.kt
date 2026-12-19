@@ -221,7 +221,7 @@ object I18n {
         "tt.slash" to r("Tebasan Bilah", "Tebasan Bilah", "斬撃", "Zangeki", "Blade Slash"),
         "tt.paimon" to r("Paimon Trail", "Paimon Trail", "Paimon Trail", "Paimon Trail", "Paimon Trail"),
         "tt.rasengan" to r("Rasengan", "Rasengan", "Rasengan", "Rasengan", "Rasengan"),
-        "tt.jellyfish" to r("Ubur-ubur", "Ubur-ubur", "クラゲ", "Kurage", "Jellyfish"),
+        "tt.jellyfish" to r("Namida Jelly", "Namida Jelly", "Namida Jelly", "Namida Jelly", "Namida Jelly"),
         "upd.title" to r("Pembaruan", "Pembaruan", "アップデート", "Appudēto", "Updates"),
         "upd.current" to r("Versi terpasang v{0}", "Versi kapasang v{0}", "インストール済み v{0}", "Insutōru zumi v{0}", "Installed version v{0}"),
         "upd.uptodate" to r("Sudah versi terbaru (v{0})", "Wis versi paling anyar (v{0})", "最新バージョンです (v{0})", "Saishin bājon desu (v{0})", "You're up to date (v{0})"),
