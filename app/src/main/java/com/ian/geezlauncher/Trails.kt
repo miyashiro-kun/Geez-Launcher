@@ -19,7 +19,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Empat puluh empat jenis jejak gestur. */
+/** Empat puluh lima jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -64,56 +64,67 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     ECG("ecg", "Detak Jantung", "Garis monitor jantung hijau dengan lonjakan denyut yang menjalar mengikuti goresan."),
     SERPENT("serpent", "Ular Sisik", "Seekor ular bersisik hijau yang meliuk mengikuti jarimu, lengkap dengan mata dan lidah bercabang."),
     FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, pangkalnya membulat dengan tiga bintang 4 sudut, ujungnya berkobar jadi api bercahaya yang warnanya terus bergeser."),
-    SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya.");
+    SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
+    PAIMON("paimon", "Paimon Trail", "Rasi bintang ala Paimon: bintang biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang 4 sudut dan butiran cahaya yang melayang lalu padam.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
 
-    fun create(density: Float): Trail = when (this) {
-        SUMI -> SumiTrail(density)
-        RIPPLE -> RippleTrail(density)
-        NEON -> NeonTrail(density)
-        EMBER -> EmberTrail(density)
-        SPARKLE -> SparkleTrail(density)
-        AURORA -> AuroraTrail(density)
-        COMET -> CometTrail(density)
-        BUBBLE -> BubbleTrail(density)
-        LIGHTNING -> LightningTrail(density)
-        SAKURA -> SakuraTrail(density)
-        FIREFLY -> FireflyTrail(density)
-        HEART -> HeartTrail(density)
-        PIXEL -> PixelTrail(density)
-        MATRIX -> MatrixTrail(density)
-        SMOKE -> SmokeTrail(density)
-        SNOW -> SnowTrail(density)
-        FIREWORK -> FireworkTrail(density)
-        CONFETTI -> ConfettiTrail(density)
-        GLITCH -> GlitchTrail(density)
-        HELIX -> HelixTrail(density)
-        CONSTELLATION -> ConstellationTrail(density)
-        PAW -> PawTrail(density)
-        SPLATTER -> SplatterTrail(density)
-        CIRCUIT -> CircuitTrail(density)
-        RAIN -> RainTrail(density)
-        ICE -> IceTrail(density)
-        ORBIT -> OrbitTrail(density)
-        VORTEX -> VortexTrail(density)
-        WATERCOLOR -> WatercolorTrail(density)
-        CHALK -> ChalkTrail(density)
-        EQUALIZER -> EqualizerTrail(density)
-        CRACK -> CrackTrail(density)
-        RIBBON -> RibbonTrail(density)
-        BUTTERFLY -> ButterflyTrail(density)
-        HEX -> HexTrail(density)
-        WATERFLOW -> WaterFlowTrail(density)
-        ASTEROID -> AsteroidTrail(density)
-        LAVA -> LavaTrail(density)
-        GEAR -> GearTrail(density)
-        NOTE -> NoteTrail(density)
-        ECG -> EcgTrail(density)
-        SERPENT -> SerpentTrail(density)
-        FLAG -> FlagTrail(density)
-        SLASH -> SlashTrail(density)
+    /**
+     * Buat jejak dengan [cfg]. Ukuran diterapkan lewat skala densitas (semua dimensi jejak memakai `d`);
+     * panjang, kecepatan pudar, dan warna diterapkan di kelas dasar [Trail].
+     */
+    fun create(baseDensity: Float, cfg: TrailConfig = TrailConfig.DEFAULT): Trail {
+        val density = baseDensity * cfg.size
+        val trail: Trail = when (this) {
+            SUMI -> SumiTrail(density)
+            RIPPLE -> RippleTrail(density)
+            NEON -> NeonTrail(density)
+            EMBER -> EmberTrail(density)
+            SPARKLE -> SparkleTrail(density)
+            AURORA -> AuroraTrail(density)
+            COMET -> CometTrail(density)
+            BUBBLE -> BubbleTrail(density)
+            LIGHTNING -> LightningTrail(density)
+            SAKURA -> SakuraTrail(density)
+            FIREFLY -> FireflyTrail(density)
+            HEART -> HeartTrail(density)
+            PIXEL -> PixelTrail(density)
+            MATRIX -> MatrixTrail(density)
+            SMOKE -> SmokeTrail(density)
+            SNOW -> SnowTrail(density)
+            FIREWORK -> FireworkTrail(density)
+            CONFETTI -> ConfettiTrail(density)
+            GLITCH -> GlitchTrail(density)
+            HELIX -> HelixTrail(density)
+            CONSTELLATION -> ConstellationTrail(density)
+            PAW -> PawTrail(density)
+            SPLATTER -> SplatterTrail(density)
+            CIRCUIT -> CircuitTrail(density)
+            RAIN -> RainTrail(density)
+            ICE -> IceTrail(density)
+            ORBIT -> OrbitTrail(density)
+            VORTEX -> VortexTrail(density)
+            WATERCOLOR -> WatercolorTrail(density)
+            CHALK -> ChalkTrail(density)
+            EQUALIZER -> EqualizerTrail(density)
+            CRACK -> CrackTrail(density)
+            RIBBON -> RibbonTrail(density)
+            BUTTERFLY -> ButterflyTrail(density)
+            HEX -> HexTrail(density)
+            WATERFLOW -> WaterFlowTrail(density)
+            ASTEROID -> AsteroidTrail(density)
+            LAVA -> LavaTrail(density)
+            GEAR -> GearTrail(density)
+            NOTE -> NoteTrail(density)
+            ECG -> EcgTrail(density)
+            SERPENT -> SerpentTrail(density)
+            FLAG -> FlagTrail(density)
+            SLASH -> SlashTrail(density)
+            PAIMON -> PaimonTrail(density)
+        }
+        trail.configure(cfg)
+        return trail
     }
 
     companion object {
@@ -138,6 +149,22 @@ abstract class Trail(protected val d: Float) {
     protected var releasedAt = -1L
     protected open val fadeMs: Long = 500L
 
+    // Kustomisasi pengguna (lihat TrailConfig). Panjang jejak diterapkan dengan meregangkan waktu:
+    // semua stempel waktu dan umur dikali [ts] (= 1 / panjang), jadi seluruh efek hidup lebih lama/singkat.
+    private var cfg = TrailConfig.DEFAULT
+    private var ts = 1.0
+    private val layerPaint = Paint()
+
+    fun configure(c: TrailConfig) {
+        cfg = c
+        ts = 1.0 / c.length.coerceIn(TrailConfig.MIN, TrailConfig.MAX)
+    }
+
+    private fun mapT(t: Long): Long = if (ts == 1.0) t else Math.round(t * ts)
+
+    /** Durasi pudar setelah jari diangkat, sudah memperhitungkan kecepatan pudar pilihan pengguna. */
+    protected fun fadeDur(): Float = fadeMs / cfg.fade.coerceIn(TrailConfig.MIN, TrailConfig.MAX)
+
     /** Warna kontras terhadap latar (putih di wallpaper gelap, gelap di wallpaper terang). */
     var ink: Int = Color.WHITE
 
@@ -145,17 +172,19 @@ abstract class Trail(protected val d: Float) {
 
     fun begin(x: Float, y: Float, t: Long) {
         if (releasedAt >= 0L) { strokes.clear(); releasedAt = -1L }
+        val tm = mapT(t)
         val s = Stroke()
-        s.pts.add(Pt(x, y, t))
+        s.pts.add(Pt(x, y, tm))
         strokes.add(s)
-        onAdd(x, y, t, true)
+        onAdd(x, y, tm, true)
     }
 
     fun add(x: Float, y: Float, t: Long) {
         val s = strokes.lastOrNull() ?: return
         if (s.done) return
-        s.pts.add(Pt(x, y, t))
-        onAdd(x, y, t, false)
+        val tm = mapT(t)
+        s.pts.add(Pt(x, y, tm))
+        onAdd(x, y, tm, false)
     }
 
     fun end() {
@@ -163,7 +192,7 @@ abstract class Trail(protected val d: Float) {
         if (s != null) s.done = true
     }
 
-    fun release(now: Long) { if (strokes.isNotEmpty()) releasedAt = now }
+    fun release(now: Long) { if (strokes.isNotEmpty()) releasedAt = mapT(now) }
 
     /** Hapus garis; partikel yang sudah terlanjur muncul dibiarkan padam sendiri. */
     fun clear() { strokes.clear(); releasedAt = -1L }
@@ -171,10 +200,21 @@ abstract class Trail(protected val d: Float) {
     fun isActive(now: Long): Boolean = strokes.isNotEmpty() || hasLive()
 
     fun draw(c: Canvas, now: Long) {
-        val dt = if (lastNow == 0L) 16L else (now - lastNow).coerceIn(0L, 50L)
-        lastNow = now
-        render(c, now, dt)
-        if (releasedAt >= 0L && fade(now) <= 0f) { strokes.clear(); releasedAt = -1L }
+        val tn = mapT(now)
+        val maxDt = Math.round(50.0 * ts).coerceAtLeast(16L)
+        val dt = if (lastNow == 0L) Math.round(16.0 * ts).coerceAtLeast(1L) else (tn - lastNow).coerceIn(0L, maxDt)
+        lastNow = tn
+        val filter = cfg.colorFilter
+        if (filter != null) {
+            // putar hue seluruh jejak lewat satu lapisan sementara; hanya dipakai bila warna diubah
+            layerPaint.colorFilter = filter
+            val save = c.saveLayer(null, layerPaint)
+            render(c, tn, dt)
+            c.restoreToCount(save)
+        } else {
+            render(c, tn, dt)
+        }
+        if (releasedAt >= 0L && fade(tn) <= 0f) { strokes.clear(); releasedAt = -1L }
     }
 
     protected open fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {}
@@ -183,7 +223,7 @@ abstract class Trail(protected val d: Float) {
 
     /** 1 = penuh, 0 = hilang. */
     protected fun fade(now: Long): Float =
-        if (releasedAt < 0L) 1f else (1f - (now - releasedAt) / fadeMs.toFloat()).coerceIn(0f, 1f)
+        if (releasedAt < 0L) 1f else (1f - (now - releasedAt) / fadeDur()).coerceIn(0f, 1f)
 
     /** Telusuri ruas garis yang lebih muda dari [windowMs]; k = 1 (baru) .. 0 (tua). */
     protected fun eachRecent(now: Long, windowMs: Long, block: (Pt, Pt, Float) -> Unit) {
@@ -2366,7 +2406,7 @@ class AsteroidTrail(d: Float) : Trail(d) {
         val rim = if (onDark) 0xFFB39DDB.toInt() else 0xFF7E6BB5.toInt()
         val violetBlue = 0xFF7A6BFF.toInt()
         val releaseProgress = if (releasedAt < 0L) 0f
-            else ((now - releasedAt).toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
+            else ((now - releasedAt).toFloat() / fadeDur()).coerceIn(0f, 1f)
         val releaseEase = releaseProgress * releaseProgress * (3f - 2f * releaseProgress)
         val globalAlpha = if (releasedAt < 0L) 1f else 1f - releaseEase
 
@@ -3452,5 +3492,208 @@ class SlashTrail(d: Float) : Trail(d) {
         path.quadTo(ox, oy, bx, by)
         path.quadTo(ix, iy, ax, ay)
         path.close()
+    }
+}
+
+// ───────────────────────── 45. Paimon Trail ─────────────────────────
+
+/**
+ * Rasi bintang ala jejak Paimon: sepanjang goresan tumbuh simpul-simpul bintang bercahaya (sebagian besar
+ * bulat biru berinti putih, sebagian titik putih kecil) yang disambung garis tipis bersudut; kadang satu
+ * simpul tersambung ke dua simpul sebelumnya sehingga membentuk cabang atau segitiga. Di sekitar simpul
+ * muncul kilau bintang 4 sudut yang berputar pelan dan butiran cahaya kecil yang melayang naik.
+ * Garis "tumbuh" dari simpul lama ke simpul baru, lalu seluruh rasi memudar dari yang tertua.
+ */
+class PaimonTrail(d: Float) : Trail(d) {
+    override val fadeMs = 350L
+
+    private class Node(
+        val x: Float, val y: Float, val born: Long,
+        val big: Boolean, val r: Float, val phase: Float,
+        val a: Node?,   // simpul sebelumnya (rantai utama)
+        val b: Node?    // simpul kedua yang ikut disambung (cabang), boleh null
+    )
+
+    private class Spark(var x: Float, val y0: Float, val vx: Float, val vy: Float, val size: Float,
+                        var rot: Float, val rotV: Float, val life: Float, val phase: Float) {
+        var y = y0
+        var age = 0f
+    }
+
+    private class Mote(var x: Float, var y: Float, val vx: Float, val vy: Float, val r: Float,
+                       val life: Float, val phase: Float) { var age = 0f }
+
+    private val nodes = ArrayList<Node>()
+    private val sparks = ArrayList<Spark>()
+    private val motes = ArrayList<Mote>()
+    private var last: Node? = null
+    private var prev2: Node? = null
+    private var gap = 32f * d
+    private val nodeLife = 1700L
+
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Bintang 4 sudut berlekuk, radius satuan. */
+    private val star = Path().apply {
+        moveTo(0f, -1f)
+        quadTo(0.10f, -0.10f, 1f, 0f)
+        quadTo(0.10f, 0.10f, 0f, 1f)
+        quadTo(-0.10f, 0.10f, -1f, 0f)
+        quadTo(-0.10f, -0.10f, 0f, -1f)
+        close()
+    }
+
+    private fun spawnSpark(x: Float, y: Float) {
+        if (sparks.size >= 90) return
+        val ang = rnd() * 6.2832f
+        val dist = (7f + rnd() * 24f) * d
+        sparks.add(Spark(
+            x + kotlin.math.cos(ang) * dist, y + sin(ang) * dist,
+            (rnd() - 0.5f) * 10f * d, -(2f + rnd() * 10f) * d,
+            (3.2f + rnd() * 4.6f) * d, rnd() * 90f, (rnd() - 0.5f) * 110f,
+            520f + rnd() * 600f, rnd() * 6.2832f
+        ))
+    }
+
+    private fun spawnMote(x: Float, y: Float) {
+        if (motes.size >= 70) return
+        motes.add(Mote(
+            x + (rnd() - 0.5f) * 26f * d, y + (rnd() - 0.5f) * 26f * d,
+            (rnd() - 0.5f) * 8f * d, -(6f + rnd() * 16f) * d,
+            (0.9f + rnd() * 1.3f) * d, 900f + rnd() * 900f, rnd() * 6.2832f
+        ))
+    }
+
+    private fun addNode(x: Float, y: Float, t: Long) {
+        val big = rnd() < 0.34f
+        val r = (if (big) 4.3f + rnd() * 1.9f else 1.8f + rnd() * 1.3f) * d
+        val prev = last
+        // sesekali ikut tersambung ke simpul dua langkah sebelumnya: membentuk cabang / segitiga
+        val branch = if (prev2 != null && rnd() < 0.38f) prev2 else null
+        nodes.add(Node(x, y, t, big, r, rnd() * 6.2832f, prev, branch))
+        if (nodes.size > 70) nodes.removeAt(0)
+        prev2 = prev
+        last = nodes.last()
+        gap = (26f + rnd() * 22f) * d
+        repeat(2 + (rnd() * 2).toInt()) { spawnSpark(x, y) }
+        if (rnd() < 0.7f) spawnMote(x, y)
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { last = null; prev2 = null; addNode(x, y, t); return }
+        val l = last
+        if (l == null) { addNode(x, y, t); return }
+        if (hypot(x - l.x, y - l.y) >= gap) addNode(x, y, t)
+        else if (rnd() < 0.08f) spawnMote(x, y)
+    }
+
+    override fun hasLive() = nodes.isNotEmpty() || sparks.isNotEmpty() || motes.isNotEmpty()
+
+    /** 1 = baru lahir, 0 = padam; tetap penuh di awal lalu memudar. */
+    private fun life01(n: Node, now: Long): Float =
+        ((1f - (now - n.born) / nodeLife.toFloat()) * 1.6f).coerceIn(0f, 1f)
+
+    private fun edge(c: Canvas, from: Node?, to: Node, now: Long, lineCol: Int, glow: Int) {
+        if (from == null) return
+        val al = min(life01(from, now), life01(to, now))
+        if (al <= 0f) return
+        val g = ((now - to.born) / 150f).coerceIn(0f, 1f)
+        val grow = 1f - (1f - g) * (1f - g)                       // garis tumbuh dari simpul lama ke simpul baru
+        val ex = from.x + (to.x - from.x) * grow
+        val ey = from.y + (to.y - from.y) * grow
+        line.strokeWidth = 7f * d; line.color = withAlpha(glow, 0.13f * al); c.drawLine(from.x, from.y, ex, ey, line)
+        line.strokeWidth = 3.2f * d; line.color = withAlpha(glow, 0.30f * al); c.drawLine(from.x, from.y, ex, ey, line)
+        line.strokeWidth = 1.3f * d; line.color = withAlpha(lineCol, 0.95f * al); c.drawLine(from.x, from.y, ex, ey, line)
+    }
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val onDark = ColorUtils.calculateLuminance(ink) > 0.5
+        val core = if (onDark) Color.WHITE else 0xFF2F54C9.toInt()
+        val lineCol = if (onDark) 0xFFE6F1FF.toInt() else 0xFF3F6CF0.toInt()
+        val glow = if (onDark) 0xFF6FA3FF.toInt() else 0xFF5B8CFF.toInt()
+        val orb = if (onDark) 0xFF3D7BFF.toInt() else 0xFF2E5BE8.toInt()
+        val sec = dt / 1000f
+
+        nodes.removeAll { now - it.born >= nodeLife }
+        val lastAlive = last
+        if (lastAlive != null && now - lastAlive.born >= nodeLife) { last = null; prev2 = null }
+
+        // garis penghubung (di bawah simpul)
+        for (n in nodes) { edge(c, n.a, n, now, lineCol, glow); edge(c, n.b, n, now, lineCol, glow) }
+
+        // garis tipis dari simpul terakhir ke ujung jari (rasi yang sedang digambar)
+        val h = head()
+        val l = last
+        if (h != null && l != null) {
+            val al = life01(l, now) * 0.55f
+            if (al > 0f) {
+                line.strokeWidth = 3f * d; line.color = withAlpha(glow, 0.16f * al); c.drawLine(l.x, l.y, h.x, h.y, line)
+                line.strokeWidth = 1.1f * d; line.color = withAlpha(lineCol, 0.9f * al); c.drawLine(l.x, l.y, h.x, h.y, line)
+            }
+        }
+
+        // simpul bintang
+        for (n in nodes) {
+            val age = (now - n.born).toFloat()
+            val al = life01(n, now)
+            val u = ((age - 70f) / 240f).coerceIn(0f, 1f)          // muncul membesar dengan sedikit memantul
+            if (u <= 0f) continue
+            val pop = 1f + 2.70158f * (u - 1f) * (u - 1f) * (u - 1f) + 1.70158f * (u - 1f) * (u - 1f)
+            val r = n.r * pop * (0.82f + 0.18f * sin(now * 0.009f + n.phase))
+            if (n.big) {
+                fill.color = withAlpha(glow, 0.12f * al); c.drawCircle(n.x, n.y, r * 4.2f, fill)
+                fill.color = withAlpha(glow, 0.28f * al); c.drawCircle(n.x, n.y, r * 2.5f, fill)
+                fill.color = withAlpha(orb, 0.95f * al); c.drawCircle(n.x, n.y, r * 1.25f, fill)
+                fill.color = withAlpha(core, al); c.drawCircle(n.x, n.y, r * 0.62f, fill)
+            } else {
+                fill.color = withAlpha(glow, 0.16f * al); c.drawCircle(n.x, n.y, r * 3.4f, fill)
+                fill.color = withAlpha(glow, 0.36f * al); c.drawCircle(n.x, n.y, r * 2f, fill)
+                fill.color = withAlpha(core, al); c.drawCircle(n.x, n.y, r, fill)
+            }
+        }
+
+        // butiran cahaya melayang
+        var i = motes.size - 1
+        while (i >= 0) {
+            val m = motes[i]
+            m.age += dt
+            if (m.age >= m.life) { motes.removeAt(i); i--; continue }
+            m.x += m.vx * sec; m.y += m.vy * sec
+            val p = m.age / m.life
+            val al = sin(3.14159265f * p).coerceAtLeast(0f) * (0.6f + 0.4f * sin(m.age * 0.012f + m.phase))
+            fill.color = withAlpha(glow, 0.22f * al); c.drawCircle(m.x, m.y, m.r * 3f, fill)
+            fill.color = withAlpha(core, al); c.drawCircle(m.x, m.y, m.r, fill)
+            i--
+        }
+
+        // kilau bintang 4 sudut
+        i = sparks.size - 1
+        while (i >= 0) {
+            val s = sparks[i]
+            s.age += dt
+            if (s.age >= s.life) { sparks.removeAt(i); i--; continue }
+            s.x += s.vx * sec; s.y += s.vy * sec; s.rot += s.rotV * sec
+            val p = s.age / s.life
+            val env = sin(3.14159265f * p).coerceAtLeast(0f).pow(0.7f)
+            val tw = 0.7f + 0.3f * sin(s.age * 0.02f + s.phase)
+            val sz = s.size * env
+            if (sz < 0.3f) { i--; continue }
+            fill.color = withAlpha(glow, 0.20f * env * tw); c.drawCircle(s.x, s.y, sz * 1.05f, fill)
+            c.save()
+            c.translate(s.x, s.y); c.rotate(s.rot); c.scale(sz, sz)
+            fill.color = withAlpha(core, tw); c.drawPath(star, fill)
+            c.restore()
+            i--
+        }
+
+        // ujung jari: orb berdenyut + kilau yang sesekali lepas
+        if (h != null) {
+            val pulse = 0.85f + 0.15f * sin(now * 0.012f)
+            fill.color = withAlpha(glow, 0.16f); c.drawCircle(h.x, h.y, 15f * d * pulse, fill)
+            fill.color = withAlpha(glow, 0.34f); c.drawCircle(h.x, h.y, 8f * d * pulse, fill)
+            fill.color = withAlpha(core, 0.95f); c.drawCircle(h.x, h.y, 3.3f * d, fill)
+            if (rnd() < sec * 9f) spawnSpark(h.x, h.y)
+        }
     }
 }
