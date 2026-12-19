@@ -3052,11 +3052,13 @@ class FlagTrail(d: Float) : Trail(d) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
-    // Bintang (kecil, sedang, besar) dipatok pada jarak tetap dari tiang dalam dp, jadi tetap di dekat ujung sentuh
-    // walau bendera dipanjangkan. Makin dekat tiang makin besar.
-    private val starPos = floatArrayOf(101f, 80f, 50f)
-    private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f)      // panjang lengan sumbu panjang / vertikal (dp)
-    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f)       // panjang lengan sumbu pendek / horizontal (× setengah lebar)
+    // Tiga bintang (kecil, sedang, besar) berderet dari titik sentuh dan SALING MENYAMBUNG: ujung horizontal
+    // bintang yang bersebelahan selalu bersentuhan (jarak pusat = jumlah setengah lebar keduanya, dihitung tiap frame).
+    // Bintang terbesar paling dekat jari. Semua ukuran 70% dari sebelumnya (diperkecil 30%).
+    private val starScale = 0.7f
+    private val starFirst = 24f                                          // jarak pusat bintang terbesar dari titik sentuh (dp)
+    private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f).map { it * starScale }.toFloatArray()      // lengan vertikal (dp)
+    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f).map { it * starScale }.toFloatArray()       // lengan horizontal (× setengah lebar)
 
     // ── gradasi: semua dibuat sekali pada ruang satuan 0..1 (pangkal → ujung), lalu diposisikan tiap frame lewat matriks ──
     private fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
@@ -3092,6 +3094,7 @@ class FlagTrail(d: Float) : Trail(d) {
     private val shM = Matrix()
     private var flagLen = len
     private var flagDeg = 0f
+    private var spacingNow = len / (n - 1)   // jarak antar titik rantai saat ini (mengecil sesaat ketika bendera terurai)
 
     private val sparkColors = intArrayOf(0xFF9CE8FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFD1A3FF.toInt(), 0xFF7FA8FF.toInt())
 
@@ -3115,7 +3118,8 @@ class FlagTrail(d: Float) : Trail(d) {
             if (fresh) { fresh = false; bornAt = now }
             val unf = ((now - bornAt) / 320f).coerceIn(0f, 1f)           // bendera terurai dari tiang
             val ease = 1f - (1f - unf) * (1f - unf)
-            stepChain(h.x, h.y, sec, len / (n - 1) * (0.04f + 0.96f * ease))
+            spacingNow = len / (n - 1) * (0.04f + 0.96f * ease)
+            stepChain(h.x, h.y, sec, spacingNow)
             shape(t)
             drawFlag(c, t, a)
             spawnSparks(sec, a)
@@ -3274,42 +3278,72 @@ class FlagTrail(d: Float) : Trail(d) {
         fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.35f * a); c.drawCircle(hx, hy, 12f * d, fill)
         fill.color = withAlpha(Color.WHITE, a); c.drawCircle(hx, hy, 3.6f * d, fill)
 
-        // tiga bintang 4 sudut (lengan vertikal lebih panjang): kecil → sedang → besar menuju tiang, saling bertumpuk
-        for (idx in 0 until 3) {
-            val fi = (starPos[idx] * d / len).coerceAtMost(0.9f) * (n - 1)
-            val i0 = fi.toInt().coerceIn(0, n - 2)
-            val i1 = i0 + 1
-            val f = fi - i0
-            val sx = cx[i0] + (cx[i1] - cx[i0]) * f
-            val sy = cy[i0] + (cy[i1] - cy[i0]) * f
-            // sumbu panjang selalu tegak (vertikal layar), apa pun arah bendera
-            val tx = 0f
-            val ty = -1f
+        // tiga bintang 4 sudut yang MENYATU dengan bendera: digambar di koordinat bendera (sepanjang, selebar), jadi
+        // melengkung mengikuti gelombang kibar. Lengan panjang melintang lebar bendera (tegak), lengan pendek searah
+        // bendera; ujung pendek bintang bersebelahan selalu bersentuhan. Besar → sedang → kecil dari jari.
+        val sPos = FloatArray(3)          // posisi pusat sepanjang bendera (px)
+        val sHalf = FloatArray(3)         // setengah panjang searah bendera (px)
+        var run = starFirst * d
+        for (idx in intArrayOf(2, 1, 0)) {
             val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
-            val at = starArm[idx] * d * pulse
-            val bn = starBn[idx] * hw * pulse * ws[i0]
-            star(sx, sy, tx, ty, at * 1.55f, bn * 1.45f)
+            val hs = starBn[idx] * hw * pulse
+            if (idx != 2) run += sHalf[idx + 1] + hs
+            sPos[idx] = run
+            sHalf[idx] = hs
+        }
+        for (idx in 0 until 3) {
+            val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
+            val lArm = starArm[idx] * d * pulse
+            val sArm = sHalf[idx]
+            warpStar(sPos[idx], sArm * 1.45f, lArm * 1.55f)
             fill.color = withAlpha(0xFF6FA2FF.toInt(), 0.28f * a); c.drawPath(starPath, fill)
-            star(sx, sy, tx, ty, at * 1.2f, bn * 1.2f)
+            warpStar(sPos[idx], sArm * 1.2f, lArm * 1.2f)
             fill.color = withAlpha(0xFFA9C8FF.toInt(), 0.40f * a); c.drawPath(starPath, fill)
-            star(sx, sy, tx, ty, at, bn)
+            warpStar(sPos[idx], sArm, lArm)
             fill.color = withAlpha(Color.WHITE, a); c.drawPath(starPath, fill)
         }
     }
 
-    /** Bintang 4 sudut berlekuk (kurva kuadrat dengan titik kontrol dekat pusat), sumbu panjang searah (tx, ty); dipanggil dengan arah tegak sehingga lengan vertikal lebih panjang. */
-    private fun star(x: Float, y: Float, tx: Float, ty: Float, at: Float, bn: Float) {
-        val nx = -ty
-        val ny = tx
+    /** Titik pada bendera: [s] = jarak dari jari sepanjang bendera (px), [b] = jarak melintang dari garis tengah (px, sebelum skala lebar). */
+    private fun flagX(s: Float, b: Float): Float {
+        val fi = (s / spacingNow).coerceIn(0f, n - 1.001f)
+        val i = fi.toInt(); val f = fi - i
+        val w = ws[i] + (ws[i + 1] - ws[i]) * f
+        val nx = nrx[i] + (nrx[i + 1] - nrx[i]) * f
+        return cx[i] + (cx[i + 1] - cx[i]) * f + nx * b * w
+    }
+
+    private fun flagY(s: Float, b: Float): Float {
+        val fi = (s / spacingNow).coerceIn(0f, n - 1.001f)
+        val i = fi.toInt(); val f = fi - i
+        val w = ws[i] + (ws[i + 1] - ws[i]) * f
+        val ny = nry[i] + (nry[i + 1] - nry[i]) * f
+        return cy[i] + (cy[i + 1] - cy[i]) * f + ny * b * w
+    }
+
+    /**
+     * Bintang 4 sudut berlekuk di koordinat bendera: setengah panjang [sa] searah bendera, [lb] melintang.
+     * Tepinya dipecah jadi banyak ruas lalu dipetakan titik demi titik, sehingga ikut melengkung bersama gelombang.
+     */
+    private fun warpStar(sc: Float, sa: Float, lb: Float) {
         val e = 0.07f
-        fun gx(a: Float, b: Float) = x + tx * a + nx * b
-        fun gy(a: Float, b: Float) = y + ty * a + ny * b
+        // titik awal & akhir tiap kurva kuadrat: (0,-lb) → (sa,0) → (0,lb) → (-sa,0) → (0,-lb); kontrol dekat pusat
+        val ax = floatArrayOf(0f, sa, 0f, -sa, 0f)
+        val bx = floatArrayOf(-lb, 0f, lb, 0f, -lb)
+        val cax = floatArrayOf(e * sa, e * sa, -e * sa, -e * sa)
+        val cbx = floatArrayOf(-e * lb, e * lb, e * lb, -e * lb)
         starPath.rewind()
-        starPath.moveTo(gx(0f, -bn), gy(0f, -bn))
-        starPath.quadTo(gx(e * at, -e * bn), gy(e * at, -e * bn), gx(at, 0f), gy(at, 0f))
-        starPath.quadTo(gx(e * at, e * bn), gy(e * at, e * bn), gx(0f, bn), gy(0f, bn))
-        starPath.quadTo(gx(-e * at, e * bn), gy(-e * at, e * bn), gx(-at, 0f), gy(-at, 0f))
-        starPath.quadTo(gx(-e * at, -e * bn), gy(-e * at, -e * bn), gx(0f, -bn), gy(0f, -bn))
+        starPath.moveTo(flagX(sc + ax[0], bx[0]), flagY(sc + ax[0], bx[0]))
+        val steps = 8
+        for (q in 0 until 4) {
+            for (k2 in 1..steps) {
+                val u = k2 / steps.toFloat()
+                val v = 1f - u
+                val aa = v * v * ax[q] + 2f * v * u * cax[q] + u * u * ax[q + 1]
+                val bb = v * v * bx[q] + 2f * v * u * cbx[q] + u * u * bx[q + 1]
+                starPath.lineTo(flagX(sc + aa, bb), flagY(sc + aa, bb))
+            }
+        }
         starPath.close()
     }
 
