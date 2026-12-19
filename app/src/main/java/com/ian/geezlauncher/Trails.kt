@@ -3058,7 +3058,7 @@ class FlagTrail(d: Float) : Trail(d) {
     private val starScale = 0.7f
     private val starFirst = 24f                                          // jarak pusat bintang terbesar dari titik sentuh (dp)
     private val starArm = floatArrayOf(11.8f, 15.7f, 23.5f).map { it * starScale }.toFloatArray()      // lengan vertikal (dp)
-    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f).map { it * starScale }.toFloatArray()       // lengan horizontal (× setengah lebar)
+    private val starBn = floatArrayOf(0.29f, 0.40f, 0.62f).map { it * starScale * 1.2f }.toFloatArray()       // lengan horizontal (× setengah lebar)
 
     // ── gradasi: semua dibuat sekali pada ruang satuan 0..1 (pangkal → ujung), lalu diposisikan tiap frame lewat matriks ──
     private fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
@@ -3255,11 +3255,10 @@ class FlagTrail(d: Float) : Trail(d) {
         flagDeg = if (hypot(ddx, ddy) > 1f) (Math.atan2(ddy.toDouble(), ddx.toDouble()) * 57.29578).toFloat()
                   else (Math.atan2(-uy.toDouble(), -ux.toDouble()) * 57.29578).toFloat()
 
-        pass(c, 1f, 9f * d, glowOuter, 0.55f * a, t)                       // cahaya luar
-        pass(c, 1f, 3.5f * d, glowMid, 0.75f * a, t)                       // tepi terang
+        // tanpa garis tepi: hanya gradasi penuh + cahaya lembut berlapis (tipis) di sekelilingnya
+        pass(c, 1f, 12f * d, glowOuter, 0.12f * a, t)                      // halo luar
+        pass(c, 1f, 6f * d, glowOuter, 0.16f * a, t)                       // halo dalam
         pass(c, 1f, 0f, navy, a, t)                                        // badan navy, memudar di bagian api
-        pass(c, 0.85f, 0f, ring, a, t)                                     // garis tepi dalam
-        pass(c, 0.73f, 0f, inner, a, t)                                    // isi dalam
         // api: warna bergeser dan meregang terus-menerus
         pass(c, 1f, 0f, flame, 0.95f * a, t, 0.10f * sin(t * 0.0016f), 1f + 0.06f * sin(t * 0.0011f))
         pass(c, 0.62f, 0f, hot, 0.9f * a, t, -0.08f * sin(t * 0.0021f + 1f), 1f + 0.05f * sin(t * 0.0014f + 2f))
@@ -3326,7 +3325,7 @@ class FlagTrail(d: Float) : Trail(d) {
      * Tepinya dipecah jadi banyak ruas lalu dipetakan titik demi titik, sehingga ikut melengkung bersama gelombang.
      */
     private fun warpStar(sc: Float, sa: Float, lb: Float) {
-        val e = 0.07f
+        val e = 0f      // titik kontrol tepat di pusat: sisi sangat cekung, ujung runcing
         // titik awal & akhir tiap kurva kuadrat: (0,-lb) → (sa,0) → (0,lb) → (-sa,0) → (0,-lb); kontrol dekat pusat
         val ax = floatArrayOf(0f, sa, 0f, -sa, 0f)
         val bx = floatArrayOf(-lb, 0f, lb, 0f, -lb)
