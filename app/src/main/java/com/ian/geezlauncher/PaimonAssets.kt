@@ -22,6 +22,9 @@ object PaimonAssets {
     @Volatile var line: Bitmap? = null; private set
     @Volatile var sparkle: Bitmap? = null; private set
 
+    /** Volume suara lepas jari (0..1); 0.4 = 60% lebih pelan dari volume penuh. */
+    private const val VOLUME = 0.4f
+
     private var pool: SoundPool? = null
     private var soundId = 0
     private var loaded = false
@@ -49,7 +52,7 @@ object PaimonAssets {
         val sp = pool ?: return
         if (!loaded) return
         if (streamId != 0) sp.stop(streamId)
-        streamId = sp.play(soundId, 1f, 1f, 1, 0, 1f)
+        streamId = sp.play(soundId, VOLUME, VOLUME, 1, 0, 1f)
     }
 
     private val clear = Color.argb(0, 255, 255, 255)
