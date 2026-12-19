@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -14,6 +15,8 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 /** Kotak pratinjau jejak: memutar contoh goresan otomatis, dan bisa dicoba dengan menggambar langsung. */
@@ -25,6 +28,12 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     private var cfg = TrailConfig.DEFAULT
 
     var interactive = true
+
+    /** Animasi Ken Burns berulang pada gambar latar (zoom pelan + geser melingkar); dipakai banner carousel. */
+    var kenBurns = false
+    private val kbMatrix = Matrix()
+    private val KB_PERIOD = 16000L
+    private val KB_ZOOM = 0.16f
 
     private val CYCLE = 3600L
     private val DRAW = 1500L
@@ -232,19 +241,30 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         stepDemo(now)
         val bg = bgImage()
         if (bg != null && width > 0 && height > 0) {
-            // center-crop: gambar memenuhi kotak tanpa gepeng
             val bw = bg.width.toFloat()
             val bh = bg.height.toFloat()
-            val va = width.toFloat() / height
-            if (bw / bh > va) {
-                val sw = bh * va
-                srcRect.set(((bw - sw) / 2f).toInt(), 0, ((bw + sw) / 2f).toInt(), bg.height)
-            } else {
-                val sh = bw / va
-                srcRect.set(0, ((bh - sh) / 2f).toInt(), bg.width, ((bh + sh) / 2f).toInt())
+            val vw = width.toFloat()
+            val vh = height.toFloat()
+            // center-crop: gambar memenuhi kotak tanpa gepeng; Ken Burns menambah zoom dan geseran di atasnya
+            var zoom = 1f
+            var panX = 0f
+            var panY = 0f
+            if (kenBurns) {
+                // fase awal berbeda per banner supaya ketiganya tidak bergerak serempak; siklus mulus (loop)
+                val ph = type.ordinal * 0.37f
+                val u = (now % KB_PERIOD) / KB_PERIOD.toFloat() * (2f * PI.toFloat()) + ph * 2f * PI.toFloat()
+                zoom = 1f + KB_ZOOM * (0.5f - 0.5f * cos(u))
+                panX = 0.8f * sin(u)
+                panY = 0.8f * cos(u + 1.2f)
             }
-            dstRect.set(0f, 0f, width.toFloat(), height.toFloat())
-            canvas.drawBitmap(bg, srcRect, dstRect, imagePaint)
+            val s = max(vw / bw, vh / bh) * zoom
+            val ex = bw * s - vw
+            val ey = bh * s - vh
+            kbMatrix.reset()
+            kbMatrix.postScale(s, s)
+            kbMatrix.postTranslate(-ex / 2f + panX * ex / 2f, -ey / 2f + panY * ey / 2f)
+            dstRect.set(0f, 0f, vw, vh)
+            canvas.drawBitmap(bg, kbMatrix, imagePaint)
             canvas.drawRect(dstRect, dimPaint)
         }
         if (interactive) canvas.drawText(I18n.t("trail.try"), 16f * d, height - 14f * d, hint)
