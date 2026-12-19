@@ -3062,10 +3062,7 @@ class FlagTrail(d: Float) : Trail(d) {
 
     // ── gradasi: semua dibuat sekali pada ruang satuan 0..1 (pangkal → ujung), lalu diposisikan tiap frame lewat matriks ──
     private fun argb(a: Int, rgb: Int) = (a shl 24) or (rgb and 0xFFFFFF)
-    // Gradasi disimpan sebagai data; shader dibuat baru tiap lapis tiap frame (tidak berbagi objek Shader yang matriksnya diubah-ubah,
-    // yang di sebagian versi Android membuat lapis saling menimpa/hilang bergantian).
-    private class Grad(val pos: FloatArray, val cols: IntArray)
-    private fun grad(pos: FloatArray, cols: IntArray) = Grad(pos, cols)
+    private fun grad(pos: FloatArray, cols: IntArray) = LinearGradient(0f, 0f, 1f, 0f, cols, pos, Shader.TileMode.CLAMP)
 
     private val glowOuter = grad(
         floatArrayOf(0f, 0.5f, 0.7f, 1f),
@@ -3120,8 +3117,9 @@ class FlagTrail(d: Float) : Trail(d) {
         val sec = dt / 1000f
         if (h != null && a > 0f) {
             if (fresh) { fresh = false; bornAt = now }
-            // waktu kecil sejak bendera lahir: uptime perangkat yang besar membuat Float kehilangan presisi (gerak patah-patah)
-            val t = ((now - bornAt) % 3_600_000L).toFloat()
+            // waktu relatif terhadap awal goresan: uptime mentah (jutaan ms) dalam Float kehilangan presisi sehingga
+            // gelombang kibar dan kedipan api melompat-lompat; nilai kecil menjaganya mulus.
+            val t = (now - bornAt).toFloat()
             val unf = ((now - bornAt) / 320f).coerceIn(0f, 1f)           // bendera terurai dari tiang
             val ease = 1f - (1f - unf) * (1f - unf)
             spacingNow = len / (n - 1) * (0.04f + 0.96f * ease)
@@ -3141,7 +3139,7 @@ class FlagTrail(d: Float) : Trail(d) {
         val inst = if (sec > 0f) mv / sec / d else 0f
         speed += (inst - speed) * min(1f, sec * 6f)
         if (mv > 0.8f * d) {
-            val blend = min(1f, sec * 4.5f)
+            val blend = min(1f, sec * 7f)
             ux += (-mx / mv - ux) * blend
             uy += (-my / mv - uy) * blend
             val l = hypot(ux, uy)
@@ -3149,7 +3147,7 @@ class FlagTrail(d: Float) : Trail(d) {
         }
         hx = x; hy = y
         px[0] = x; py[0] = y
-        val relax = 1f - exp(-1.6f * sec)
+        val relax = 1f - exp(-2.4f * sec)
         for (i in 1 until n) {
             px[i] += (hx + ux * spacing * i - px[i]) * relax
             py[i] += (hy + uy * spacing * i - py[i]) * relax
@@ -3166,13 +3164,13 @@ class FlagTrail(d: Float) : Trail(d) {
     private fun sway(j: Int, u: Float, t: Float): Float {
         if (u <= u0) return 0f
         val tt = ((u - u0) / (1f - u0)).coerceIn(0f, 1f)
-        val w = sin(t * 0.0035f + j * 1.9f - u * 8f) + 0.45f * sin(t * 0.0055f + j * 3.1f - u * 13f)
+        val w = sin(t * 0.009f + j * 1.9f - u * 8f) + 0.45f * sin(t * 0.014f + j * 3.1f - u * 13f)
         return w * hw * 0.6f * tt.pow(1.2f)
     }
 
     /** Beri gelombang kibar pada rantai dan hitung panjang tiap lidah api. */
     private fun shape(t: Float) {
-        val amp = 0.7f + min(0.5f, speed / 1500f)
+        val amp = 0.75f + min(0.8f, speed / 1100f)
         for (i in 0 until n) {
             val u = i / (n - 1f)
             val i0 = if (i > 0) i - 1 else 0
@@ -3184,7 +3182,7 @@ class FlagTrail(d: Float) : Trail(d) {
             val nx = -ty
             val ny = tx
             nrx[i] = nx; nry[i] = ny
-            val ph = u * tau * 1.55f - t * 0.0042f
+            val ph = u * tau * 1.55f - t * 0.0125f
             val w = (sin(ph) + 0.32f * sin(2.3f * ph + 1.3f)) * (1.2f + 15f * u.pow(1.25f)) * d * amp
             cx[i] = px[i] + nx * w
             cy[i] = py[i] + ny * w
@@ -3195,8 +3193,8 @@ class FlagTrail(d: Float) : Trail(d) {
         for (j in 0 until k) {
             val v = -1f + (2f * j + 1f) / k
             val bias = 1f - v * v                                      // lidah tengah paling panjang
-            val flick = 0.5f + 0.5f * sin(t * 0.0028f + j * 2.3f + sin(t * 0.0012f + j) * 1.6f)
-            val flick2 = 0.5f + 0.5f * sin(t * 0.0045f + j * 1.1f)
+            val flick = 0.5f + 0.5f * sin(t * 0.0075f + j * 2.3f + sin(t * 0.003f + j) * 1.6f)
+            val flick2 = 0.5f + 0.5f * sin(t * 0.0123f + j * 1.1f)
             ends[j] = (u0 + (1f - u0) * (0.72f + 0.28f * (0.55f * bias + 0.30f * flick + 0.15f * flick2))).coerceAtMost(1f)
             val i = (ends[j] * (n - 1)).toInt().coerceIn(0, n - 1)
             val u = i / (n - 1f)
@@ -3224,7 +3222,10 @@ class FlagTrail(d: Float) : Trail(d) {
                 val tt = if (u <= u0) 0f else ((u - u0) / (endS - u0)).coerceIn(0f, 1f)
                 val g = if (u <= u0) 1f else sqrt(1f - tt.pow(1.7f))
                 val bu = ((u - u0) / (1f - u0)).coerceIn(0f, 1f)
-                val bulge = if (u <= u0) 1f else 1f + 1.0f * sin(bu * 3.1416f).pow(0.8f)
+                // sin(bu * π) di bu = 1 bernilai sedikit NEGATIF (3.1416f > π), dan negatif.pow(0.8f) = NaN. NaN di satu titik
+                // membuat seluruh path dibuang oleh Skia, jadi semua lapisan skala penuh (halo, badan navy, api luar) lenyap
+                // tiap kali lidah tengah menjulur sampai ruas terakhir. Jaga agar tidak pernah negatif.
+                val bulge = if (u <= u0) 1f else 1f + 1.0f * sin(bu * 3.1416f).coerceAtLeast(0f).pow(0.8f)
                 val pinch = 1f - 0.35f * bu
                 val env = roundEnv[i]
                 val lat = (v * hw * scale * ws[i]) * env * pinch + sway(j, u, t) * scale
@@ -3244,17 +3245,15 @@ class FlagTrail(d: Float) : Trail(d) {
     }
 
     /** Gambar satu lapis dengan gradasi [sh]; [shift]/[stretch] menggeser dan meregangkan warna sepanjang bendera. */
-    private fun pass(c: Canvas, scale: Float, grow: Float, g: Grad, alpha: Float, t: Float, shift: Float = 0f, stretch: Float = 1f) {
+    private fun pass(c: Canvas, scale: Float, grow: Float, sh: Shader, alpha: Float, t: Float, shift: Float = 0f, stretch: Float = 1f) {
         buildPass(scale, grow, t)
-        val rad = Math.toRadians(flagDeg.toDouble())
-        val dx = cos(rad).toFloat()
-        val dy = sin(rad).toFloat()
-        val x0 = cx[0] + dx * shift * flagLen
-        val y0 = cy[0] + dy * shift * flagLen
-        val x1 = cx[0] + dx * (shift + stretch) * flagLen
-        val y1 = cy[0] + dy * (shift + stretch) * flagLen
+        shM.setScale(flagLen * stretch, 1f)
+        shM.postTranslate(shift * flagLen, 0f)
+        shM.postRotate(flagDeg)
+        shM.postTranslate(cx[0], cy[0])
+        sh.setLocalMatrix(shM)
         fill.style = Paint.Style.FILL
-        fill.shader = LinearGradient(x0, y0, x1, y1, g.cols, g.pos, Shader.TileMode.CLAMP)
+        fill.shader = sh
         fill.color = withAlpha(Color.WHITE, alpha)
         c.drawPath(path, fill)
         fill.shader = null
@@ -3272,7 +3271,7 @@ class FlagTrail(d: Float) : Trail(d) {
         pass(c, 1f, 16f * d, glowOuter, 0.16f * a, t)                      // halo luar (pendar biru di ujung)
         pass(c, 1f, 7f * d, glowOuter, 0.26f * a, t)                       // halo dalam
         pass(c, 1f, 0f, navy, a, t)                                        // badan navy, memudar di bagian api
-        val sh1 = 0.03f * sin(t * 0.0007f)
+        val sh1 = 0.04f * sin(t * 0.0016f)
         pass(c, 1f, 0f, flame, 0.95f * a, t, sh1)                          // lapis luar: biru tua
         pass(c, 0.80f, 0f, flameMid, 0.92f * a, t, -sh1)                   // biru terang
         pass(c, 0.58f, 0f, flameCore, 0.90f * a, t, sh1)                   // biru langit
@@ -3292,14 +3291,14 @@ class FlagTrail(d: Float) : Trail(d) {
         val sHalf = FloatArray(3)         // setengah panjang searah bendera (px)
         var run = starFirst * d
         for (idx in intArrayOf(2, 1, 0)) {
-            val pulse = 1f + 0.07f * sin(t * 0.0035f + idx * 1.7f)
+            val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
             val hs = starBn[idx] * d * pulse
             if (idx != 2) run += sHalf[idx + 1] + hs
             sPos[idx] = run
             sHalf[idx] = hs
         }
         for (idx in 0 until 3) {
-            val pulse = 1f + 0.07f * sin(t * 0.0035f + idx * 1.7f)
+            val pulse = 1f + 0.07f * sin(t * 0.009f + idx * 1.7f)
             val lArm = starArm[idx] * d * pulse
             val sArm = sHalf[idx]
             warpStar(sPos[idx], sArm * 1.45f, lArm * 1.55f)
