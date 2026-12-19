@@ -8,6 +8,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -33,7 +36,10 @@ class TrailSettingsActivity : AppCompatActivity() {
     private var carousel: RecyclerView? = null
 
     /** Banner di paling atas, tampil sebagai carousel. */
-    private val banners = listOf(TrailType.ASTEROID, TrailType.FLAG, TrailType.PAIMON, TrailType.RASENGAN)
+    private val banners = TrailLock.SPECIAL
+
+    /** Overlay gembok pada kartu grid yang masih terkunci. */
+    private val lockViews = ArrayList<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,9 +156,18 @@ class TrailSettingsActivity : AppCompatActivity() {
         })
 
         card.isClickable = true
-        card.setOnClickListener { store.trailType = t; refreshSelection() }
+        card.setOnClickListener {
+            if (TrailLock.isLocked(t, store.trailsUnlocked)) showUnlockDialog()
+            else { store.trailType = t; refreshSelection() }
+        }
         card.pressable()
         cards[t] = Entry(card, check, preview)
+        if (TrailLock.isLocked(t, store.trailsUnlocked)) {
+            val ov = lockOverlay(card.radius, 40)
+            ov.setOnClickListener { showUnlockDialog() }
+            card.addView(ov, FrameLayout.LayoutParams(-1, -1))
+            lockViews.add(ov)
+        }
         return card
     }
 
@@ -175,7 +190,8 @@ class TrailSettingsActivity : AppCompatActivity() {
         RecyclerView.Adapter<BannerAdapter.VH>() {
 
         inner class VH(val frame: MaskableFrameLayout, val preview: TrailPreviewView,
-                       val pill: LinearLayout, val label: TextView, val tune: ImageView) : RecyclerView.ViewHolder(frame) {
+                       val pill: LinearLayout, val label: TextView, val tune: ImageView,
+                       val lock: FrameLayout) : RecyclerView.ViewHolder(frame) {
             var type: TrailType? = null
         }
 
@@ -209,6 +225,11 @@ class TrailSettingsActivity : AppCompatActivity() {
                 topMargin = 14.dp(ctx); rightMargin = 14.dp(ctx)
             })
 
+            // overlay gembok di atas semuanya (dipotong mengikuti mask carousel, sudut ikut membulat)
+            val lock = lockOverlay(0f, 44)
+            frame.addView(lock, FrameLayout.LayoutParams(-1, -1))
+            val lockIcon = lock.getChildAt(0)
+
             // Saat item mengecil di tepi carousel, pill dan tombol ikut ke bagian yang terlihat dan memudar.
             frame.setOnMaskChangedListener { mask ->
                 val w = frame.width.toFloat()
@@ -218,11 +239,13 @@ class TrailSettingsActivity : AppCompatActivity() {
                     pill.alpha = a
                     tune.translationX = mask.right - w
                     tune.alpha = a
+                    lockIcon.translationX = mask.centerX() - w / 2f
+                    lockIcon.alpha = a
                 }
             }
             frame.isClickable = true
             frame.pressable()
-            return VH(frame, preview, pill, label, tune)
+            return VH(frame, preview, pill, label, tune, lock)
         }
 
         override fun onBindViewHolder(h: VH, position: Int) {
@@ -232,6 +255,10 @@ class TrailSettingsActivity : AppCompatActivity() {
             h.label.text = t.title
             h.frame.contentDescription = t.title
             h.tune.setOnClickListener { openCustomizer(t) }
+            val locked = TrailLock.isLocked(t, store.trailsUnlocked)
+            h.lock.alpha = 1f
+            h.lock.visibility = if (locked) View.VISIBLE else View.GONE
+            h.lock.setOnClickListener { showUnlockDialog() }
             h.frame.setOnClickListener {
                 store.trailType = t
                 refreshSelection()
@@ -265,6 +292,78 @@ class TrailSettingsActivity : AppCompatActivity() {
         label.setTextColor(if (on) Color.WHITE else Color.parseColor("#FFE59E"))
         label.setShadowLayer(if (on) 6f else 0f, 0f, 0f, Color.parseColor("#80000000"))
         label.typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+    }
+
+    // ───── kunci jejak ─────
+
+    /** Overlay hitam semi-transparan dengan ikon gembok di tengah; menelan ketukan supaya kartu tidak bisa dipakai. */
+    private fun lockOverlay(radiusPx: Float, iconDp: Int): FrameLayout {
+        val ctx = this
+        return FrameLayout(ctx).apply {
+            background = GradientDrawable().apply { setColor(Color.parseColor("#99000000")); cornerRadius = radiusPx }
+            isClickable = true
+            isFocusable = true
+            contentDescription = I18n.t("lock.title")
+            addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_lock)
+                imageTintList = ColorStateList.valueOf(Color.WHITE)
+                val p = (iconDp * 0.28f).toInt().dp(ctx)
+                setPadding(p, p, p, p)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#55000000")) }
+            }, FrameLayout.LayoutParams(iconDp.dp(ctx) + (iconDp * 0.56f).toInt().dp(ctx), iconDp.dp(ctx) + (iconDp * 0.56f).toInt().dp(ctx), Gravity.CENTER))
+        }
+    }
+
+    /** Dialog kanvas: gambar gestur rahasia; bila cocok semua kunci dibuka. */
+    private fun showUnlockDialog() {
+        val ctx = this
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24.dp(ctx), 8.dp(ctx), 24.dp(ctx), 0)
+        }
+        col.addView(Ui.muted(ctx, I18n.t("lock.hint")))
+        val canvas = GestureCanvasView(ctx)
+        col.addView(canvas, Ui.lp(-1, 280.dp(ctx), t = 12.dp(ctx)))
+        val msg = Ui.muted(ctx, " ").apply { gravity = Gravity.CENTER; setTextColor(Color.parseColor("#E5484D")) }
+        col.addView(msg, Ui.lp(-1, -2, t = 8.dp(ctx)))
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(I18n.t("lock.title"))
+            .setView(col)
+            .setNegativeButton(I18n.t("common.cancel"), null)
+            .setNeutralButton(I18n.t("lock.reset"), null)
+            .create()
+        canvas.onChanged = {
+            val st = canvas.strokes()
+            if (st.size >= TrailLock.strokeCount) {
+                if (TrailLock.check(st)) {
+                    dialog.dismiss()
+                    unlockAll()
+                } else {
+                    msg.text = I18n.t("lock.wrong")
+                    canvas.postDelayed({ canvas.clear() }, 600L)
+                }
+            } else if (st.isNotEmpty()) msg.text = " "
+        }
+        dialog.show()
+        // tombol Ulangi tidak menutup dialog
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { canvas.clear(); msg.text = " " }
+    }
+
+    /** Simpan status terbuka, lalu pudarkan semua overlay (grid dan carousel). */
+    private fun unlockAll() {
+        store.trailsUnlocked = true
+        for (v in lockViews) v.animate().alpha(0f).setDuration(350L).withEndAction { v.visibility = View.GONE }.start()
+        lockViews.clear()
+        val rv = carousel
+        if (rv != null) {
+            for (i in 0 until rv.childCount) {
+                val h = rv.getChildViewHolder(rv.getChildAt(i)) as? BannerAdapter.VH ?: continue
+                h.lock.animate().alpha(0f).setDuration(350L).start()
+            }
+            // item yang tidak terlihat ikut diperbarui setelah animasi selesai
+            rv.postDelayed({ rv.adapter?.notifyDataSetChanged() }, 380L)
+        }
+        Toast.makeText(this, I18n.t("lock.done"), Toast.LENGTH_SHORT).show()
     }
 
     // ───── kustomisasi per trail ─────

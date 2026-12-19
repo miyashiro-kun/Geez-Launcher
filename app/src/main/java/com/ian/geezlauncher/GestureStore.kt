@@ -71,6 +71,11 @@ class GestureStore(private val ctx: Context) {
         get() = sp.getBoolean("haptic", true)
         set(v) { sp.edit().putBoolean("haptic", v).apply() }
 
+    /** Jejak terkunci sudah dibuka dengan gestur rahasia (lihat TrailLock). */
+    var trailsUnlocked: Boolean
+        get() = sp.getBoolean("trails_unlocked", false)
+        set(v) { sp.edit().putBoolean("trails_unlocked", v).apply() }
+
     val tolerance: Float get() = 0.08f + (sensitivity / 100f) * 0.20f
 
     fun all(): List<Entry> {
