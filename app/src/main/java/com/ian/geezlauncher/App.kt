@@ -8,6 +8,7 @@ class App : Application() {
         super.onCreate()
         I18n.init(this)
         PaimonAssets.init(this)
+        JellyAssets.init(this)
         // Material You: warna mengikuti wallpaper (Android 12+). Di bawahnya memakai palet baseline M3.
         DynamicColors.applyToActivitiesIfAvailable(this)
     }

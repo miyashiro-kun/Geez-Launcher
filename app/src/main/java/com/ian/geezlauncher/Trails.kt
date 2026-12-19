@@ -24,7 +24,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Empat puluh enam jenis jejak gestur. */
+/** Empat puluh tujuh jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -71,7 +71,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     FLAG("flag", "Sunbringer Flags", "Bendera biru-malam panjang yang berkibar di belakang jarimu, pangkalnya membulat dengan tiga bintang 4 sudut, ujungnya berkobar jadi api bercahaya yang warnanya terus bergeser."),
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
-    RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar.");
+    RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
+    JELLYFISH("jellyfish", "Ubur-ubur", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -129,6 +130,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
             SLASH -> SlashTrail(density)
             PAIMON -> PaimonTrail(density)
             RASENGAN -> RasenganTrail(density)
+            JELLYFISH -> JellyfishTrail(density)
         }
         trail.configure(cfg)
         return trail
@@ -4605,5 +4607,234 @@ class RasenganTrail(d: Float) : Trail(d) {
         }
 
         c.restore()
+    }
+}
+
+// ───────────────────────── 47. Ubur-ubur ─────────────────────────
+
+/**
+ * Ubur-ubur bercahaya yang berenang seperti aslinya, memakai sprite dari [JellyAssets] yang dibengkokkan lewat
+ * jaring (drawBitmapMesh) tiap frame.
+ *
+ * Perilaku:
+ * - Berenang dengan jet: lonceng berkontraksi cepat (sekitar sepertiga siklus), air terdorong ke belakang dan badan
+ *   melesat; lalu lonceng mengembang pelan (sedikit melebihi bentuk awal) dan badan meluncur, melambat oleh gesekan air.
+ *   Hasilnya gerak maju-luncur yang khas, bukan kecepatan tetap.
+ * - Saat kontraksi tepi lonceng menyempit, puncaknya sedikit memanjang, tentakel terulur lurus ke belakang dan
+ *   pendarnya menyala; saat mengembang tentakel mengendur, melebar, dan gelombangnya menjalar dari pangkal ke ujung.
+ * - Tentakel menyapu ke sisi luar saat badan berbelok; lonceng sedikit bergoyang mengikuti denyut.
+ * - Arah renang berubah pelan, cenderung naik, dan tenggelam sedikit saat lonceng mengembang.
+ * - Muncul membesar dari titik sentuh, lalu memudar di akhir hidupnya. Plankton bercahaya kecil berhamburan di jari.
+ *
+ * Kelima sprite dipakai bergantian (antrean acak); tiap sprite dicerminkan bila itu lebih searah dengan arah renang.
+ */
+class JellyfishTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+
+    private class Jelly(
+        val sp: JellyAssets.Sprite, val flip: Boolean, var x: Float, var y: Float, var heading: Float,
+        val bell: Float, val period: Float, val thrust: Float, val life: Float, var phase: Float, val seed: Float
+    ) {
+        var age = 0f
+        var speed = 0f
+        var turn = 0f       // laju belok (rad/dtk), + = searah jarum jam di layar
+        var c = 0f          // kontraksi lonceng: 1 = menguncup penuh, 0 = netral, < 0 = mengembang
+    }
+
+    private class Mote(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float, val warm: Boolean) { var age = 0f }
+
+    private val jellies = ArrayList<Jelly>()
+    private val motes = ArrayList<Mote>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dist = 0f
+    private var moteDist = 0f
+
+    private val pi = 3.1415927f
+    private val tau = 6.2831855f
+    private val contract = 0.36f                // porsi siklus untuk kontraksi (jet)
+    private val drag = 1.6f                     // gesekan air (1/dtk)
+
+    private val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val verts = FloatArray(JellyAssets.VERTS * 2)
+
+    /** Pendar halus di belakang tiap ubur-ubur, satu per warna sprite (gradasi dibuat sekali, radius 1). */
+    private val glowPaints = HashMap<Int, Paint>()
+    private fun glowFor(rgb: Int): Paint = glowPaints.getOrPut(rgb) {
+        val r = rgb and 0xFFFFFF
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(0f, 0f, 1f,
+                intArrayOf((0xB0 shl 24) or r, (0x48 shl 24) or r, r),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        }
+    }
+
+    private fun angDiff(a: Float, b: Float): Float {
+        var x = (a - b) % tau
+        if (x > pi) x -= tau
+        if (x < -pi) x += tau
+        return kotlin.math.abs(x)
+    }
+
+    /** Antrean acak: kelima sprite keluar bergantian, tidak ada yang berulang sebelum semuanya muncul. */
+    private val bag = ArrayList<Int>()
+
+
+    private fun spawn(x: Float, y: Float) {
+        val sprites = JellyAssets.sprites
+        if (sprites.isEmpty() || jellies.size >= 9) return
+        val heading = -pi / 2f + (rnd() - 0.5f) * 2.4f
+        if (bag.isEmpty()) { bag.addAll(sprites.indices); bag.shuffle() }
+        val sp = sprites[bag.removeAt(bag.size - 1)]
+        val flip = angDiff(heading, pi - sp.psi) < angDiff(heading, sp.psi)   // cermin bila arahnya lebih pas
+        jellies.add(Jelly(sp, flip, x, y, heading,
+            (30f + rnd() * 16f) * d * sp.sizeMul,
+            1150f + rnd() * 600f,                 // ms per denyut
+            230f * d + rnd() * 120f * d,          // daya dorong
+            4200f + rnd() * 2200f, rnd() * 0.12f, rnd() * tau))
+        for (i in 0 until 5) spawnMote(x, y, 1.6f)
+    }
+
+    private fun spawnMote(x: Float, y: Float, spread: Float) {
+        if (motes.size >= 44) return
+        val a = rnd() * tau
+        val sp = (6f + rnd() * 26f) * d * spread
+        motes.add(Mote(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d,
+            kotlin.math.cos(a) * sp, sin(a) * sp - 8f * d, 900f + rnd() * 1100f, (0.9f + rnd() * 1.3f) * d, rnd() < 0.3f))
+    }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; dist = 0f; moteDist = 0f; spawn(x, y); return }
+        val step = hypot(x - lastX, y - lastY)
+        dist += step; moteDist += step; lastX = x; lastY = y
+        if (dist >= 62f * d) { dist = 0f; spawn(x, y) }
+        if (moteDist >= 15f * d) { moteDist = 0f; spawnMote(x, y, 1f) }
+    }
+
+    override fun hasLive() = jellies.isNotEmpty() || motes.isNotEmpty()
+
+    /** Denyut lonceng: naik cepat ke 1 (kontraksi), lalu mengembang pelan melewati netral. */
+    private fun pulse(ph: Float): Float =
+        if (ph < contract) sin(pi * ph / contract) else -0.22f * sin(pi * (ph - contract) / (1f - contract))
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+
+        // plankton bercahaya
+        var m = motes.size - 1
+        while (m >= 0) {
+            val o = motes[m]
+            o.age += dt
+            if (o.age >= o.life) { motes.removeAt(m); m--; continue }
+            o.vx *= (1f - 1.2f * sec); o.vy *= (1f - 1.2f * sec)
+            o.x += o.vx * sec; o.y += o.vy * sec
+            val p = o.age / o.life
+            val tw = 0.65f + 0.35f * sin(o.age * 0.012f + o.r * 9f)
+            val al = (if (p < 0.15f) p / 0.15f else (1f - p) / 0.85f) * tw
+            val col = if (o.warm) 0xFFB9F6FF.toInt() else 0xFF7FD8FF.toInt()
+            fill.color = withAlpha(col, 0.28f * al); c.drawCircle(o.x, o.y, o.r * 2.6f, fill)
+            fill.color = withAlpha(Color.WHITE, 0.85f * al); c.drawCircle(o.x, o.y, o.r, fill)
+            m--
+        }
+
+        var i = jellies.size - 1
+        while (i >= 0) {
+            val j = jellies[i]
+            j.age += dt
+            if (j.age >= j.life) { jellies.removeAt(i); i--; continue }
+
+            // ── denyut dan dorongan jet
+            j.phase += dt / j.period
+            if (j.phase >= 1f) j.phase -= 1f
+            val ph = j.phase
+            val cc = pulse(ph)
+            j.c = cc
+            if (ph < contract) j.speed += j.thrust * sin(pi * ph / contract) * sec
+            j.speed *= exp(-drag * sec)
+
+            // ── arah: berbelok acak pelan, cenderung naik; berbelok sedikit lebih kuat saat jet
+            val err = -pi / 2f - j.heading
+            j.turn += (((rnd() - 0.5f) * (if (ph < contract) 7f else 2.5f)) + 0.35f * sin(err) - 1.8f * j.turn) * sec
+            j.turn = j.turn.coerceIn(-0.9f, 0.9f)
+            j.heading += j.turn * sec
+
+            val sink = 7f * d * (1f - cc.coerceIn(0f, 1f))
+            j.x += kotlin.math.cos(j.heading) * j.speed * sec + sin(j.age * 0.0013f + j.seed) * 5f * d * sec
+            j.y += sin(j.heading) * j.speed * sec + sink * sec
+
+            // ── muncul membesar, memudar di akhir hidup
+            val born = (j.age / 380f).coerceIn(0f, 1f)
+            val pop = 0.35f + 0.65f * (1f - (1f - born) * (1f - born) * (1f - born))
+            val lp = j.age / j.life
+            val al = min(born, if (lp > 0.7f) (1f - lp) / 0.3f else 1f)
+            if (al <= 0.01f) { i--; continue }
+
+            drawJelly(c, j, cc, pop, al)
+            i--
+        }
+
+        val h = head()
+        if (h != null) {
+            fill.color = withAlpha(0xFF7FD8FF.toInt(), 0.30f); c.drawCircle(h.x, h.y, 7f * d, fill)
+            fill.color = withAlpha(Color.WHITE, 0.75f); c.drawCircle(h.x, h.y, 2.6f * d, fill)
+        }
+    }
+
+    private fun drawJelly(c: Canvas, j: Jelly, cc: Float, pop: Float, al: Float) {
+        val sp = j.sp
+        val bmp = sp.bmp ?: return
+        val k = j.bell * pop / sp.bellW                       // skala sprite -> layar
+        val effPsi = if (j.flip) pi - sp.psi else sp.psi
+        val rot = j.heading + 0.05f * sin(tau * j.phase + j.seed) - effPsi    // sedikit bergoyang mengikuti denyut
+        val cosR = kotlin.math.cos(rot)
+        val sinR = sin(rot)
+        val flipS = if (j.flip) -1f else 1f
+
+        // pendar di belakang; menyala saat kontraksi (bioluminesens)
+        val glow = glowFor(sp.glow)
+        glow.alpha = (255f * al * (0.30f + 0.28f * cc.coerceIn(0f, 1f))).toInt()
+        c.save()
+        c.translate(j.x, j.y)
+        val gr = j.bell * pop * 1.15f
+        c.scale(gr, gr)
+        c.drawCircle(0f, 0f, 1f, glow)
+        c.restore()
+
+        // ── bentuk lonceng dan tentakel
+        val bw = sp.bellW
+        val front = sp.front
+        val s = -front
+        val widthK = 0.42f * (0.40f - cc)                     // kontraksi: tepi menyempit; mengembang: melebar
+        val push = 0.12f * front * cc                         // puncak sedikit memanjang saat menguncup
+        val stretch = 1f + 0.10f * cc                         // tentakel terulur saat jet
+        val spread = 0.55f - cc                               // tentakel melebar saat mengendur
+        val amp = 0.16f * bw * (1f - 0.5f * max(cc, 0f))      // gelombang tentakel mengecil saat terulur
+        val sweep = (if (j.flip) j.turn else -j.turn) * 0.40f
+        val sw = sweep.coerceIn(-0.6f, 0.6f) * bw           // tentakel menyapu ke sisi luar belokan
+        val wph = j.age / j.period + j.seed
+
+        for (n in 0 until JellyAssets.VERTS) {
+            val a = sp.va[n]
+            val p = sp.vp[n]
+            val rim = sp.vrim[n]
+            val a2: Float
+            val p2: Float
+            if (a >= s) {
+                a2 = a + push * (a - s) / (2f * front)
+                p2 = p * (1f + widthK * rim)
+            } else {
+                val t = sp.vt[n]
+                a2 = s + (a - s) * stretch
+                val wave = sin(tau * (1.25f * t - wph)) + 0.35f * sin(tau * (2.6f * t - 1.7f * wph) + 1.3f)
+                p2 = p * (1f + widthK * rim) * (1f + 0.22f * t * spread) + amp * sp.vt12[n] * wave + sw * sp.vt16[n]
+            }
+            val rx = (a2 * sp.hx + p2 * sp.nx) * flipS
+            val ry = a2 * sp.hy + p2 * sp.ny
+            verts[n * 2] = j.x + k * (rx * cosR - ry * sinR)
+            verts[n * 2 + 1] = j.y + k * (rx * sinR + ry * cosR)
+        }
+        meshPaint.alpha = (255f * al).toInt()
+        c.drawBitmapMesh(bmp, JellyAssets.GX, JellyAssets.GY, verts, 0, null, 0, meshPaint)
     }
 }
