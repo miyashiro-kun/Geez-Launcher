@@ -138,7 +138,7 @@ class GestureLayer(ctx: Context) : FrameLayout(ctx) {
                     trail.end()
                     val stroke = ArrayList(pts)
                     // ketukan / goresan terlalu pendek diabaikan
-                    if (GestureRecognizer.pathLength(stroke) >= slop * 2f) strokes.add(stroke)
+                    if (GestureRecognizer.pathLength(stroke) >= slop * 2f) { strokes.add(stroke); trail.lift() }
                     else if (strokes.isEmpty()) handleTap()
                     if (strokes.size >= GestureRecognizer.MAX_STROKES ||
                         (instantStrokes > 0 && strokes.size >= instantStrokes)) commit()
