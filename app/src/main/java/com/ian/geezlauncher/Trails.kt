@@ -4028,6 +4028,20 @@ class RasenganTrail(d: Float) : Trail(d) {
     private var spd = 0f
     private var acc = 0f
 
+    // ── entrance (awal sentuhan): angin memusat -> bola kecil berputar lambat -> membesar dan makin cepat
+    private val entPre = 0.35f                   // detik: hanya angin yang memusat, bola belum ada
+    private val entGrow = 0.85f                  // detik: bola membesar dari kecil ke ukuran penuh
+    private val entTravel = 0.7f                 // detik: lama satu goresan angin menempuh jalur ke pusat
+    private val entN = 22
+    private val entPhi = FloatArray(entN) { rnd() * tau }
+    private val entDelay = FloatArray(entN) { rnd() * 0.45f }
+    private val entW = FloatArray(entN) { 1.6f + rnd() * 1.6f }
+    private val entLen = FloatArray(entN) { 2.0f + rnd() * 2.0f }
+    private var born = 0f                        // detik sejak jari menyentuh
+    private var ballK = 0f                       // 0..1 skala bola saat entrance
+    private var ballA = 0f                       // 0..1 transparansi bola saat entrance
+    private var spinPhase = 0f                   // fase putar angin di dalam bola (kecepatannya naik pelan-pelan)
+
     /** Bintang shuriken: 4 ujung runcing, tepi antar ujung cekung melengkung (agak berputar), lubang tengah untuk bola + gap. */
     private fun buildStar(hole: Boolean): Path {
         val p = Path()
@@ -4069,6 +4083,8 @@ class RasenganTrail(d: Float) : Trail(d) {
         if (first) {
             haveHead = false; spd = 0f
             hold = 0f; charge = 0f; morph = 0f
+            born = 0f; spinPhase = 0f; ballK = 0f; ballA = 0f
+            for (i in 0 until entN) { entPhi[i] = rnd() * tau; entDelay[i] = rnd() * 0.45f }
             for (w in winds) { w.u = rnd(); w.phi = rnd() * tau }
         }
     }
@@ -4080,6 +4096,12 @@ class RasenganTrail(d: Float) : Trail(d) {
         val sec = dt / 1000f
         clock += sec
         val last = strokes.lastOrNull()?.pts?.lastOrNull()
+        if (last != null) born += sec
+        val bs = ((born - entPre) / entGrow).coerceIn(0f, 1f)
+        val ease = 1f - (1f - bs) * (1f - bs) * (1f - bs)
+        ballK = if (born < entPre) 0f else 0.10f + 0.90f * ease
+        ballA = (bs * 4f).coerceIn(0f, 1f)
+        spinPhase += sec * (0.06f + 0.94f * bs * bs)   // mulai sangat lambat, lalu cepat seperti biasa
         if (last != null && releasedAt < 0L) hold += sec
         charge = ((hold - chargeAt) / chargeRamp).coerceIn(0f, 1f)
         morph = ((hold - morphAt) / morphDur).coerceIn(0f, 1f)
@@ -4107,10 +4129,45 @@ class RasenganTrail(d: Float) : Trail(d) {
                 if (l > 0.001f) { dirX /= l; dirY /= l }
             }
             hx = last.x; hy = last.y
-            if (releasedAt < 0L && a > 0.5f) spawn(sec)
+            if (releasedAt < 0L && a > 0.5f && ballK > 0.6f) spawn(sec)
         }
         drawSparks(c, sec)
-        if (last != null && a > 0f) drawHead(c, a)
+        if (last != null && a > 0f) {
+            if (born < entPre + entGrow + 0.2f) drawEntrance(c, a)
+            drawHead(c, a)
+        }
+    }
+
+    /** Entrance: goresan angin menyusur spiral dari jauh dan memusat ke titik sentuh sebelum bola muncul. */
+    private fun drawEntrance(c: Canvas, a: Float) {
+        fill.shader = null
+        val n = 9
+        val rMax = rad * 6.5f
+        val rEnd = rad * 0.35f
+        val rot = born * 2.2f
+        c.save()
+        c.translate(hx, hy)
+        for (i in 0 until entN) {
+            val u = ((born - entDelay[i]) / entTravel).coerceIn(0f, 1f)
+            if (u <= 0f || u >= 1f) continue
+            val rh = rMax - (rMax - rEnd) * u.pow(1.5f)
+            val lc = min(rad * entLen[i], rMax - rh)
+            if (lc < rad * 0.2f) continue
+            val env = min(1f, u * 6f) * min(1f, (1f - u) * 5f)
+            val wmax = entW[i] * d
+            for (j in 0 until n) {
+                val tj = j / (n - 1f)
+                val rj = rh + lc * tj
+                val th = entPhi[i] + 0.7f * ln(rMax / rj) + rot
+                wpx[j] = cos(th) * rj
+                wpy[j] = sin(th) * rj
+                whw[j] = wmax * (1f - tj).pow(0.8f) * min(1f, 0.25f + tj * 5f)
+                wap[j] = 1f - tj * 0.8f
+                wct[j] = 1f - tj
+            }
+            strip(c, n, a * env * 0.95f)
+        }
+        c.restore()
     }
 
     /** Pita cahaya di belakang bola, meruncing ke ekor, dengan untaian heliks dan garis arus di dalamnya. */
@@ -4147,7 +4204,7 @@ class RasenganTrail(d: Float) : Trail(d) {
                 val l = hypot(tx, ty)
                 if (l < 0.001f) { tx = 1f; ty = 0f } else { tx /= l; ty /= l }
                 nx[j] = -ty; ny[j] = tx
-                hwid[j] = rad * 0.92f * (0.10f + 0.90f * kk[j].pow(0.9f))
+                hwid[j] = rad * 0.92f * (0.25f + 0.75f * ballK) * (0.10f + 0.90f * kk[j].pow(0.9f))
             }
             // badan pita: potongan-potongan beralpha berbeda supaya memudar mulus ke ekor
             val nb = min(14, m - 1)
@@ -4396,8 +4453,10 @@ class RasenganTrail(d: Float) : Trail(d) {
     }
 
     /** Bola Rasengan di titik sentuh: pijar, sinar, angin, cincin bergerigi, badan biru dengan pusaran, inti putih; lalu shuriken. */
-    private fun drawHead(c: Canvas, a: Float) {
-        val sc = 0.85f + 0.15f * a
+    private fun drawHead(c: Canvas, a0: Float) {
+        if (ballK <= 0.001f || ballA <= 0.001f) return
+        val a = a0 * ballA
+        val sc = (0.85f + 0.15f * a) * ballK
         val pulse = 0.9f + (0.1f + 0.12f * charge) * sin(clock * (9f + 8f * charge))
         c.save()
         c.translate(hx, hy)
@@ -4480,7 +4539,7 @@ class RasenganTrail(d: Float) : Trail(d) {
                 val sro = sin(st.roll)
                 for (k in 0..7) {
                     val u = k / 7f
-                    val lam = (st.off + clock * st.speed) % tau + st.span * u
+                    val lam = (st.off + spinPhase * st.speed) % tau + st.span * u
                     val phi = (st.lat + st.kappa * (u - 0.5f) * st.span).coerceIn(-1.25f, 1.25f)
                     val cp = cos(phi)
                     val xs = cp * sin(lam)
