@@ -72,7 +72,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
-    JELLYFISH("jellyfish", "Ubur-ubur", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan.");
+    JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4639,6 +4639,7 @@ class JellyfishTrail(d: Float) : Trail(d) {
         var speed = 0f
         var turn = 0f       // laju belok (rad/dtk), + = searah jarum jam di layar
         var c = 0f          // kontraksi lonceng: 1 = menguncup penuh, 0 = netral, < 0 = mengembang
+        var dying = -1f     // >= 0: sedang memudar cepat karena jatahnya diambil ubur-ubur baru (ms)
     }
 
     private class Mote(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float, val warm: Boolean) { var age = 0f }
@@ -4649,6 +4650,9 @@ class JellyfishTrail(d: Float) : Trail(d) {
     private var lastY = 0f
     private var dist = 0f
     private var moteDist = 0f
+    private var nextGap = 50f          // jarak goresan (px) sampai ubur-ubur berikutnya; diacak ulang tiap kali muncul
+    private val softCap = 10           // jumlah ubur-ubur 'hidup' sekaligus; yang tertua memudar cepat untuk memberi tempat
+    private val hardCap = 16           // batas mutlak (termasuk yang sedang memudar)
 
     private val pi = 3.1415927f
     private val tau = 6.2831855f
@@ -4683,7 +4687,9 @@ class JellyfishTrail(d: Float) : Trail(d) {
 
     private fun spawn(x: Float, y: Float) {
         val sprites = JellyAssets.sprites
-        if (sprites.isEmpty() || jellies.size >= 9) return
+        if (sprites.isEmpty() || jellies.size >= hardCap) return
+        // Penuh: yang tertua dipudarkan cepat supaya ubur-ubur baru selalu bisa muncul.
+        if (jellies.count { it.dying < 0f } >= softCap) jellies.firstOrNull { it.dying < 0f }?.dying = 0f
         val heading = -pi / 2f + (rnd() - 0.5f) * 2.4f
         if (bag.isEmpty()) { bag.addAll(sprites.indices); bag.shuffle() }
         val sp = sprites[bag.removeAt(bag.size - 1)]
@@ -4705,10 +4711,10 @@ class JellyfishTrail(d: Float) : Trail(d) {
     }
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first) { lastX = x; lastY = y; dist = 0f; moteDist = 0f; spawn(x, y); return }
+        if (first) { lastX = x; lastY = y; dist = 0f; moteDist = 0f; nextGap = (36f + rnd() * 50f) * d; spawn(x, y); return }
         val step = hypot(x - lastX, y - lastY)
         dist += step; moteDist += step; lastX = x; lastY = y
-        if (dist >= 62f * d) { dist = 0f; spawn(x, y) }
+        if (dist >= nextGap) { dist = 0f; nextGap = (36f + rnd() * 50f) * d; spawn(x, y) }   // jarak acak 36..86dp
         if (moteDist >= 15f * d) { moteDist = 0f; spawnMote(x, y, 1f) }
     }
 
@@ -4767,7 +4773,12 @@ class JellyfishTrail(d: Float) : Trail(d) {
             val born = (j.age / 380f).coerceIn(0f, 1f)
             val pop = 0.35f + 0.65f * (1f - (1f - born) * (1f - born) * (1f - born))
             val lp = j.age / j.life
-            val al = min(born, if (lp > 0.7f) (1f - lp) / 0.3f else 1f)
+            var al = min(born, if (lp > 0.7f) (1f - lp) / 0.3f else 1f)
+            if (j.dying >= 0f) {
+                j.dying += dt
+                if (j.dying >= 500f) { jellies.removeAt(i); i--; continue }
+                al *= 1f - j.dying / 500f
+            }
             if (al <= 0.01f) { i--; continue }
 
             drawJelly(c, j, cc, pop, al)
