@@ -2,31 +2,38 @@ package com.ian.geezlauncher
 
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.carousel.CarouselLayoutManager
 import com.google.android.material.carousel.CarouselSnapHelper
 import com.google.android.material.carousel.MaskableFrameLayout
 import com.google.android.material.shape.ShapeAppearanceModel
+import com.google.android.material.slider.Slider
 
-/** Pilih gaya jejak: grid 2 kolom, tiap gaya punya pratinjau animasinya sendiri. */
+/** Pilih gaya jejak: grid 2 kolom, tiap gaya punya pratinjau animasinya sendiri. Tiap gaya bisa disesuaikan. */
 class TrailSettingsActivity : AppCompatActivity() {
 
     private lateinit var store: GestureStore
-    private class Entry(val view: View, val check: ImageView?)
+    private class Entry(val view: View, val check: ImageView?, val preview: TrailPreviewView?)
     private val cards = HashMap<TrailType, Entry>()
     private var carousel: RecyclerView? = null
+
+    /** Banner di paling atas, tampil sebagai carousel. */
+    private val banners = listOf(TrailType.ASTEROID, TrailType.FLAG, TrailType.PAIMON)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,11 +44,11 @@ class TrailSettingsActivity : AppCompatActivity() {
             setPadding(12.dp(context), 4.dp(context), 12.dp(context), 32.dp(context))
         }
         val rows = ArrayList<LinearLayout>()
+        val rowOf = HashMap<TrailType, View>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
-        // Banner di paling atas (Astral Express + Sunbringer Flags): carousel Material Design 3 (multi-browse).
+        // Banner (Astral Express, Sunbringer Flags, Paimon): carousel Material Design 3 (multi-browse).
         // Satu banner besar, banner lain mengintip di tepi dan mengecil mengikuti geseran, lalu menempel (snap).
-        val banners = listOf(TrailType.ASTEROID, TrailType.FLAG)
         val bannerRow = LinearLayout(this)
         val screenW = resources.displayMetrics.widthPixels
         val bannerW = ((screenW - 24.dp(this)) * (if (perRow > 2) 0.45f else 0.8f)).toInt()
@@ -59,15 +66,39 @@ class TrailSettingsActivity : AppCompatActivity() {
 
         for (pair in TrailType.values().filter { it !in banners }.chunked(perRow)) {
             val row = LinearLayout(this)
-            for (t in pair) row.addView(trailCard(t), Ui.lp(0, -1, 1f, l = 4.dp(this), r = 4.dp(this)))
+            for (t in pair) {
+                row.addView(trailCard(t), Ui.lp(0, -1, 1f, l = 4.dp(this), r = 4.dp(this)))
+                rowOf[t] = row
+            }
             repeat(perRow - pair.size) { row.addView(View(this), Ui.lp(0, 1, 1f, l = 4.dp(this), r = 4.dp(this))) }
             col.addView(row, Ui.lp(-1, -2, b = 8.dp(this)))
             rows.add(row)
         }
-        setContentView(Ui.screen(this, I18n.t("trail.title"), I18n.t("trail.pick"),
-            ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
+        setContentView(Ui.screen(this, I18n.t("trail.title"), I18n.t("trail.pick"), scroll))
         Ui.stagger(rows, 80L)
         refreshSelection()
+        scrollToSelected(rv, scroll, rowOf)
+    }
+
+    /**
+     * Saat layar dibuka, bawa tampilan ke gaya yang sedang dipakai: carousel digeser ke banner terpilih,
+     * atau (bila terpilih ada di grid) halaman digulir sampai kartunya terlihat.
+     */
+    private fun scrollToSelected(rv: RecyclerView, scroll: ScrollView, rowOf: Map<TrailType, View>) {
+        val sel = store.trailType
+        val bi = banners.indexOf(sel)
+        if (bi >= 0) {
+            // tunggu layout pertama supaya CarouselLayoutManager sudah tahu ukuran item
+            rv.post { rv.scrollToPosition(bi) }
+            return
+        }
+        val row = rowOf[sel] ?: return
+        scroll.post {
+            val r = Rect(0, 0, row.width, row.height)
+            scroll.offsetDescendantRectToMyCoords(row, r)
+            if (r.bottom > scroll.height) scroll.smoothScrollTo(0, (r.top - 24.dp(this)).coerceAtLeast(0))
+        }
     }
 
     private fun trailCard(t: TrailType, previewHeightDp: Int = 120): View {
@@ -76,7 +107,7 @@ class TrailSettingsActivity : AppCompatActivity() {
         val body = card.getChildAt(0) as LinearLayout
         body.setPadding(8.dp(ctx), 8.dp(ctx), 8.dp(ctx), 12.dp(ctx))
 
-        val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t) }
+        val preview = TrailPreviewView(ctx).apply { interactive = false; setTrailType(t, store.trailConfig(t)) }
         val check = ImageView(ctx).apply {
             setImageResource(R.drawable.ic_check)
             imageTintList = ColorStateList.valueOf(Ui.primary(context))
@@ -87,19 +118,38 @@ class TrailSettingsActivity : AppCompatActivity() {
         head.addView(check, LinearLayout.LayoutParams(22.dp(ctx), 22.dp(ctx)))
         body.addView(head, Ui.lp(-1, -2, l = 8.dp(ctx), t = 10.dp(ctx), r = 4.dp(ctx)))
 
+        // tombol sesuaikan di pojok kanan atas pratinjau
+        card.addView(tuneButton(t), FrameLayout.LayoutParams(34.dp(ctx), 34.dp(ctx), Gravity.TOP or Gravity.END).apply {
+            topMargin = 16.dp(ctx); rightMargin = 16.dp(ctx)
+        })
+
         card.isClickable = true
         card.setOnClickListener { store.trailType = t; refreshSelection() }
         card.pressable()
-        cards[t] = Entry(card, check)
+        cards[t] = Entry(card, check, preview)
         return card
     }
 
-    /** Adapter carousel banner (Astral Express, Sunbringer Flags): gambar penuh, pill nama di bawah, menyala saat aktif. */
+    /** Tombol bulat semi-transparan berikon penggeser; membuka panel kustomisasi untuk [t]. */
+    private fun tuneButton(t: TrailType): ImageView {
+        val ctx = this
+        return ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_tune)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            setPadding(7.dp(ctx), 7.dp(ctx), 7.dp(ctx), 7.dp(ctx))
+            background = Ui.rippleBg(ctx, Color.parseColor("#80000000"), 17, oval = true)
+            contentDescription = I18n.t("trail.custom")
+            isClickable = true
+            setOnClickListener { openCustomizer(t) }
+        }
+    }
+
+    /** Adapter carousel banner: gambar penuh, pill nama di bawah (menyala saat aktif), dan tombol sesuaikan. */
     private inner class BannerAdapter(private val items: List<TrailType>, private val itemW: Int) :
         RecyclerView.Adapter<BannerAdapter.VH>() {
 
         inner class VH(val frame: MaskableFrameLayout, val preview: TrailPreviewView,
-                       val pill: LinearLayout, val label: TextView) : RecyclerView.ViewHolder(frame) {
+                       val pill: LinearLayout, val label: TextView, val tune: ImageView) : RecyclerView.ViewHolder(frame) {
             var type: TrailType? = null
         }
 
@@ -128,26 +178,40 @@ class TrailSettingsActivity : AppCompatActivity() {
                 bottomMargin = 14.dp(ctx)
             })
 
-            // Saat item mengecil di tepi carousel, pill ikut ke tengah bagian yang terlihat dan memudar.
+            val tune = tuneButton(TrailType.ASTEROID)   // jenis sebenarnya diisi di onBindViewHolder
+            frame.addView(tune, FrameLayout.LayoutParams(34.dp(ctx), 34.dp(ctx), Gravity.TOP or Gravity.END).apply {
+                topMargin = 14.dp(ctx); rightMargin = 14.dp(ctx)
+            })
+
+            // Saat item mengecil di tepi carousel, pill dan tombol ikut ke bagian yang terlihat dan memudar.
             frame.setOnMaskChangedListener { mask ->
                 val w = frame.width.toFloat()
                 if (w > 0f) {
+                    val a = ((mask.width() / w - 0.6f) / 0.3f).coerceIn(0f, 1f)
                     pill.translationX = mask.centerX() - w / 2f
-                    pill.alpha = ((mask.width() / w - 0.6f) / 0.3f).coerceIn(0f, 1f)
+                    pill.alpha = a
+                    tune.translationX = mask.right - w
+                    tune.alpha = a
                 }
             }
             frame.isClickable = true
             frame.pressable()
-            return VH(frame, preview, pill, label)
+            return VH(frame, preview, pill, label, tune)
         }
 
         override fun onBindViewHolder(h: VH, position: Int) {
             val t = items[position]
             h.type = t
-            h.preview.setTrailType(t)
+            h.preview.setTrailType(t, store.trailConfig(t))
             h.label.text = t.title
             h.frame.contentDescription = t.title
-            h.frame.setOnClickListener { store.trailType = t; refreshSelection() }
+            h.tune.setOnClickListener { openCustomizer(t) }
+            h.frame.setOnClickListener {
+                store.trailType = t
+                refreshSelection()
+                // ketuk banner yang mengintip di tepi: bawa ke tengah
+                carousel?.smoothScrollToPosition(h.layoutPosition.coerceAtLeast(0))
+            }
             styleAstralPill(h.pill, h.label, t == store.trailType)
         }
     }
@@ -165,6 +229,121 @@ class TrailSettingsActivity : AppCompatActivity() {
             }
         }
         label.setTextColor(if (on) Color.BLACK else Color.parseColor("#FFE59E"))
+    }
+
+    // ───── kustomisasi per trail ─────
+
+    /** Panel bawah: pratinjau langsung + warna, ukuran, panjang jejak, dan kecepatan pudar. Disimpan per jenis trail. */
+    private fun openCustomizer(t: TrailType) {
+        var cfg = store.trailConfig(t)
+        val dialog = Ui.sheet(this) { col, dismiss ->
+            val ctx = this
+            // isi panel bisa digulir supaya tidak terpotong di layar pendek / landscape
+            val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(NestedScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(body) }, Ui.lp(-1, -2))
+            body.addView(Ui.headline(ctx, t.title).apply { maxLines = 1 }, Ui.lp(-1, -2))
+
+            val preview = TrailPreviewView(ctx).apply { interactive = true; setTrailType(t, cfg) }
+            body.addView(preview, Ui.lp(-1, 180.dp(ctx), t = 12.dp(ctx)))
+
+            // pembaruan terpusat: simpan, perbarui pratinjau, dan sinkronkan kontrol
+            val sliders = ArrayList<Slider>()
+            val swatches = ArrayList<Pair<Int, View>>()
+            lateinit var refreshSwatches: () -> Unit
+            fun update(n: TrailConfig) {
+                cfg = n
+                store.setTrailConfig(t, n)
+                preview.setConfig(n)
+                refreshSwatches()
+            }
+
+            // warna: "Bawaan" lalu putaran hue
+            body.addView(Ui.muted(ctx, I18n.t("tc.color")), Ui.lp(-1, -2, t = 16.dp(ctx)))
+            val swatchRow = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+            for (hue in intArrayOf(0, 40, 80, 120, 160, 200, 240, 280, 320)) {
+                val v: View = if (hue == 0) {
+                    Ui.label(ctx, I18n.t("tc.default")).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(14.dp(ctx), 0, 14.dp(ctx), 0)
+                        setOnClickListener { update(cfg.copy(hue = 0)) }
+                    }
+                } else {
+                    View(ctx).apply { setOnClickListener { update(cfg.copy(hue = hue)) } }
+                }
+                v.isClickable = true
+                swatches.add(hue to v)
+                val w = if (hue == 0) -2 else 38.dp(ctx)
+                swatchRow.addView(v, Ui.lp(w, 38.dp(ctx), r = 8.dp(ctx)))
+            }
+            refreshSwatches = {
+                for ((hue, v) in swatches) {
+                    val on = cfg.hue == hue
+                    v.background = if (hue == 0) {
+                        Ui.shape(if (on) Ui.primaryContainer(ctx) else Ui.containerHighest(ctx), 100.dp(ctx).toFloat())
+                    } else {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.62f, 1f)))
+                            if (on) setStroke(3.dp(ctx), Ui.primary(ctx))
+                        }
+                    }
+                }
+            }
+            body.addView(HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(swatchRow)
+            }, Ui.lp(-1, -2, t = 6.dp(ctx)))
+            refreshSwatches()
+
+            // tiga slider persen (50%..200%)
+            fun percent(label: String, read: () -> Float, write: (Float) -> TrailConfig) {
+                val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+                head.addView(Ui.muted(ctx, label), Ui.lp(0, -2, 1f))
+                val badge = Ui.badge(ctx, "${Math.round(read() * 100f)}%")
+                head.addView(badge)
+                body.addView(head, Ui.lp(-1, -2, t = 12.dp(ctx)))
+                val s = Slider(ctx).apply {
+                    valueFrom = 50f; valueTo = 200f; stepSize = 5f
+                    // Slider melempar IllegalStateException bila nilai awal bukan kelipatan stepSize
+                    value = (50f + Math.round((read() * 100f - 50f) / 5f) * 5f).coerceIn(50f, 200f)
+                    addOnChangeListener { _, v, fromUser ->
+                        badge.text = "${v.toInt()}%"
+                        if (fromUser) update(write(v / 100f))
+                    }
+                }
+                sliders.add(s)
+                body.addView(s)
+            }
+            percent(I18n.t("common.size"), { cfg.size }) { cfg.copy(size = it) }
+            percent(I18n.t("tc.length"), { cfg.length }) { cfg.copy(length = it) }
+            percent(I18n.t("tc.fade"), { cfg.fade }) { cfg.copy(fade = it) }
+
+            // tombol
+            val buttons = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+            buttons.addView(Ui.button(ctx, I18n.t("tc.reset"), Ui.Btn.TEXT) {
+                update(TrailConfig.DEFAULT)
+                // setValue dari kode tidak memicu update lagi (fromUser = false)
+                sliders.forEach { it.value = 100f }
+            }, Ui.lp(0, -2, 1f, r = 8.dp(ctx)))
+            val useIt = store.trailType != t
+            buttons.addView(Ui.button(ctx, I18n.t(if (useIt) "tc.use" else "tc.done")) {
+                if (useIt) { store.trailType = t; refreshSelection() }
+                dismiss()
+            }, Ui.lp(0, -2, 1f))
+            body.addView(buttons, Ui.lp(-1, -2, t = 16.dp(ctx)))
+        }
+        // kartu di belakang memakai kustomisasi terbaru begitu panel ditutup
+        dialog.setOnDismissListener { reloadPreviews(t) }
+    }
+
+    private fun reloadPreviews(t: TrailType) {
+        val c = store.trailConfig(t)
+        cards[t]?.preview?.setConfig(c)
+        val rv = carousel ?: return
+        for (i in 0 until rv.childCount) {
+            val h = rv.getChildViewHolder(rv.getChildAt(i)) as? BannerAdapter.VH ?: continue
+            if (h.type == t) h.preview.setConfig(c)
+        }
     }
 
     private fun refreshSelection() {
