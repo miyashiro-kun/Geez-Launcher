@@ -33,7 +33,7 @@ class TrailSettingsActivity : AppCompatActivity() {
     private var carousel: RecyclerView? = null
 
     /** Banner di paling atas, tampil sebagai carousel. */
-    private val banners = listOf(TrailType.ASTEROID, TrailType.FLAG, TrailType.PAIMON)
+    private val banners = listOf(TrailType.ASTEROID, TrailType.FLAG, TrailType.PAIMON, TrailType.RASENGAN)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,7 +47,7 @@ class TrailSettingsActivity : AppCompatActivity() {
         val rowOf = HashMap<TrailType, View>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
-        // Banner (Astral Express, Sunbringer Flags, Paimon): carousel Material Design 3 (multi-browse).
+        // Banner (Astral Express, Sunbringer Flags, Paimon, Rasengan): carousel Material Design 3 (multi-browse).
         // Satu banner besar, banner lain mengintip di tepi dan mengecil mengikuti geseran, lalu menempel (snap).
         val bannerRow = LinearLayout(this)
         val screenW = resources.displayMetrics.widthPixels
