@@ -238,23 +238,33 @@ class TrailSettingsActivity : AppCompatActivity() {
                 // ketuk banner yang mengintip di tepi: bawa ke tengah
                 carousel?.smoothScrollToPosition(h.layoutPosition.coerceAtLeast(0))
             }
-            styleAstralPill(h.pill, h.label, t == store.trailType)
+            styleAstralPill(h.pill, h.label, t == store.trailType, t.title)
         }
     }
 
-    private fun styleAstralPill(pill: LinearLayout, label: TextView, on: Boolean) {
+    /**
+     * Pill nama banner. Aktif: gradasi emas → merah muda → ungu dengan tepi terang dan bintang ✦ di depan nama
+     * (terasa "spesial", bukan sekadar kuning). Tidak aktif: kaca gelap berbingkai emas.
+     */
+    private fun styleAstralPill(pill: LinearLayout, label: TextView, on: Boolean, name: String) {
         val ctx = this
         pill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f
             if (on) {
-                setColor(Color.parseColor("#FFD54F"))
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                colors = intArrayOf(Color.parseColor("#FFB300"), Color.parseColor("#FF4F8B"), Color.parseColor("#7C4DFF"))
+                setStroke(2.dp(ctx), Color.parseColor("#FFF3C4"))
             } else {
                 setColor(Color.parseColor("#99000000"))
                 setStroke(1.dp(ctx), Color.parseColor("#E5B54B"))
             }
         }
-        label.setTextColor(if (on) Color.BLACK else Color.parseColor("#FFE59E"))
+        pill.elevation = if (on) 6.dp(ctx).toFloat() else 0f
+        label.text = if (on) "\u2726  $name  \u2726" else name
+        label.setTextColor(if (on) Color.WHITE else Color.parseColor("#FFE59E"))
+        label.setShadowLayer(if (on) 6f else 0f, 0f, 0f, Color.parseColor("#80000000"))
+        label.typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
     }
 
     // ───── kustomisasi per trail ─────
@@ -385,7 +395,7 @@ class TrailSettingsActivity : AppCompatActivity() {
         val rv = carousel ?: return
         for (i in 0 until rv.childCount) {
             val h = rv.getChildViewHolder(rv.getChildAt(i)) as? BannerAdapter.VH ?: continue
-            styleAstralPill(h.pill, h.label, h.type == cur)
+            h.type?.let { styleAstralPill(h.pill, h.label, it == cur, it.title) }
         }
     }
 }
