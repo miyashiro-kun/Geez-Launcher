@@ -3505,19 +3505,18 @@ class SlashTrail(d: Float) : Trail(d) {
 // ───────────────────────── 45. Paimon Trail ─────────────────────────
 
 /**
- * Partikel rasi bintang ala Paimon, mengikuti cara kerja proyek PaimonParticles: titik-titik cahaya
- * (tekstur titik) lahir sepanjang goresan dengan jarak dan ukuran acak, melayang sangat pelan, lalu tiap
- * titik disambung ke titik sebelumnya dengan garis bercahaya (tekstur garis, seperti efek "plexus").
- * Di sekitarnya muncul kilau bintang (tekstur kilau) yang berkelip, butiran redup, dan debu hijau-biru
- * kecil di ujung jari. Seluruh efek memudar bersama (dan mengikuti pengaturan kecepatan pudar) setelah
- * gestur selesai; saat jari dilepas diputar suara dari [PaimonAssets].
+ * Partikel rasi bintang ala Paimon (mengikuti contoh PaimonParticles): di sekitar jari muncul secara acak
+ * gugusan kecil berisi 2-4 titik cahaya yang saling disambung garis (tidak menyambung satu goresan penuh),
+ * ditambah titik-titik tunggal dan kilau silang warna-warni. Semua titik melayang acak dengan pelan, garis
+ * ikut memanjang/memendek mengikuti titiknya, lalu memudar. Setelah jari dilepas semuanya memudar bersama
+ * (mengikuti pengaturan kecepatan pudar) dan diputar suara dari [PaimonAssets].
  */
 class PaimonTrail(d: Float) : Trail(d) {
     override val fadeMs = 1000L
 
     /** Satu partikel. [prev]/[prev2] hanya dipakai titik rasi: simpul yang disambung garis. */
     private class P(
-        val x0: Float, val y0: Float, val vx: Float, val vy: Float,
+        val x0: Float, val y0: Float, var vx: Float, var vy: Float,
         val size: Float, val life: Float, val phase: Float, val rot: Float, val tone: Int,
         val prev: P?, val prev2: P?
     ) {
@@ -3527,14 +3526,16 @@ class PaimonTrail(d: Float) : Trail(d) {
         val alive: Boolean get() = age < life
     }
 
-    private class Pal(core: Int, blue: Int, line: Int, s0: Int, s1: Int, s2: Int, val glow: Int) {
+    private class Pal(core: Int, blue: Int, line: Int, s0: Int, s1: Int, s2: Int, s3: Int, s4: Int, val glow: Int) {
         val coreF = PorterDuffColorFilter(core, PorterDuff.Mode.SRC_IN)
         val blueF = PorterDuffColorFilter(blue, PorterDuff.Mode.SRC_IN)
         val lineF = PorterDuffColorFilter(line, PorterDuff.Mode.SRC_IN)
         val sparkF = arrayOf(
             PorterDuffColorFilter(s0, PorterDuff.Mode.SRC_IN),
             PorterDuffColorFilter(s1, PorterDuff.Mode.SRC_IN),
-            PorterDuffColorFilter(s2, PorterDuff.Mode.SRC_IN)
+            PorterDuffColorFilter(s2, PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(s3, PorterDuff.Mode.SRC_IN),
+            PorterDuffColorFilter(s4, PorterDuff.Mode.SRC_IN)
         )
         val dustF = arrayOf(
             PorterDuffColorFilter(0xFF14F55C.toInt(), PorterDuff.Mode.SRC_IN),
@@ -3544,16 +3545,17 @@ class PaimonTrail(d: Float) : Trail(d) {
     }
 
     private val palDark = Pal(0xFFF2F8FF.toInt(), 0xFF70BDFF.toInt(), 0xFFDCEBFF.toInt(),
-        0xFF66F0FF.toInt(), 0xFFAEE6FF.toInt(), 0xFF7CFFC4.toInt(), 0xFF6FA3FF.toInt())
+        0xFF66F0FF.toInt(), 0xFFAEE6FF.toInt(), 0xFF7CFFC4.toInt(), 0xFFFF7AD9.toInt(), 0xFF5C8DFF.toInt(), 0xFF6FA3FF.toInt())
     private val palLight = Pal(0xFF2F54C9.toInt(), 0xFF3F6CF0.toInt(), 0xFF3F6CF0.toInt(),
-        0xFF1493C2.toInt(), 0xFF3F6CF0.toInt(), 0xFF12A878.toInt(), 0xFF5B8CFF.toInt())
+        0xFF1493C2.toInt(), 0xFF3F6CF0.toInt(), 0xFF12A878.toInt(), 0xFFD2379F.toInt(), 0xFF2E5BE8.toInt(), 0xFF5B8CFF.toInt())
 
     private val dots = ArrayList<P>()
     private val motes = ArrayList<P>()
     private val sparks = ArrayList<P>()
     private val dust = ArrayList<P>()
-    private var last: P? = null
-    private var prev2: P? = null
+    private var lastX = 0f
+    private var lastY = 0f
+    private var hasLast = false
     private var gap = 24f * d
     private var dying = false
     private var gFade = 1f
@@ -3565,21 +3567,49 @@ class PaimonTrail(d: Float) : Trail(d) {
 
     override fun onLift() { PaimonAssets.playRelease() }
 
-    private fun spawnDot(x: Float, y: Float) {
-        val big = rnd() < 0.3f
-        val size = (if (big) 9f + rnd() * 5f else 5f + rnd() * 3.5f) * d
+    private fun newDot(x: Float, y: Float, size: Float, life: Float, prev: P?, prev2: P?): P {
         val ang = rnd() * 6.2832f
-        val sp = (2f + rnd() * 5f) * d
-        val branch = if (prev2 != null && rnd() < 0.28f) prev2 else null
-        val p = P(x, y, cos(ang) * sp, sin(ang) * sp - 3f * d, size,
-            1500f + rnd() * 900f, rnd() * 6.2832f, 0f, 0, last, branch)
+        val sp = (3f + rnd() * 9f) * d
+        val p = P(x, y, cos(ang) * sp, sin(ang) * sp, size, life, rnd() * 6.2832f, 0f, 0, prev, prev2)
         dots.add(p)
-        if (dots.size > 64) dots.removeAt(0)
-        prev2 = last
-        last = p
-        gap = (18f + rnd() * 20f) * d
-        if (rnd() < 0.6f) spawnSpark(x, y)
-        if (rnd() < 0.5f) spawnMote(x, y)
+        if (dots.size > 90) dots.removeAt(0)
+        return p
+    }
+
+    /** Gugusan 2-4 titik yang disambung garis; titik ke-3/4 kadang ikut tersambung ke titik pertama. */
+    private fun spawnCluster(x: Float, y: Float) {
+        val r = rnd()
+        val n = if (r < 0.45f) 2 else if (r < 0.8f) 3 else 4
+        val base = 1700f + rnd() * 1100f
+        var prev: P? = null
+        var first: P? = null
+        for (k in 0 until n) {
+            val ang = rnd() * 6.2832f
+            val dist = (6f + rnd() * 34f) * d
+            val big = rnd() < 0.35f
+            val size = (if (big) 8f + rnd() * 6f else 3.5f + rnd() * 3.5f) * d
+            val branch = if (k >= 2 && rnd() < 0.4f) first else null
+            val p = newDot(x + cos(ang) * dist, y + sin(ang) * dist, size, base + rnd() * 400f, prev, branch)
+            if (first == null) first = p
+            prev = p
+        }
+    }
+
+    /** Titik tunggal tanpa garis. */
+    private fun spawnLone(x: Float, y: Float) {
+        val ang = rnd() * 6.2832f
+        val dist = (6f + rnd() * 46f) * d
+        newDot(x + cos(ang) * dist, y + sin(ang) * dist, (2.5f + rnd() * 4.5f) * d,
+            1500f + rnd() * 1500f, null, null)
+    }
+
+    private fun spawnAt(x: Float, y: Float) {
+        lastX = x; lastY = y; hasLast = true
+        gap = (22f + rnd() * 26f) * d
+        if (rnd() < 0.55f) spawnCluster(x, y)
+        repeat(1 + (rnd() * 2).toInt()) { spawnLone(x, y) }
+        repeat(1 + (rnd() * 2).toInt()) { spawnSpark(x, y) }
+        if (rnd() < 0.4f) spawnMote(x, y)
     }
 
     private fun spawnSpark(x: Float, y: Float) {
@@ -3588,8 +3618,8 @@ class PaimonTrail(d: Float) : Trail(d) {
         val dist = (8f + rnd() * 26f) * d
         sparks.add(P(x + cos(ang) * dist, y + sin(ang) * dist,
             (rnd() - 0.5f) * 8f * d, -(1f + rnd() * 6f) * d,
-            (9f + rnd() * 11f) * d, 1100f + rnd() * 1100f, rnd() * 6.2832f,
-            (rnd() - 0.5f) * 30f, (rnd() * 3f).toInt().coerceAtMost(2), null, null))
+            (8f + rnd() * 10f) * d, 1100f + rnd() * 1100f, rnd() * 6.2832f,
+            (rnd() - 0.5f) * 30f, (rnd() * 5f).toInt().coerceAtMost(4), null, null))
     }
 
     private fun spawnMote(x: Float, y: Float) {
@@ -3610,19 +3640,10 @@ class PaimonTrail(d: Float) : Trail(d) {
     }
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first) { dying = false; gFade = 1f; last = null; prev2 = null; spawnDot(x, y); return }
-        val l = last
-        if (l == null || !l.alive) { last = null; prev2 = null; spawnDot(x, y); return }
-        val dx = x - l.x0
-        val dy = y - l.y0
-        val dist = hypot(dx, dy)
-        if (dist >= gap) {
-            // geser sedikit tegak lurus arah gerak supaya rasi bersudut (zig-zag), bukan lurus
-            val off = (rnd() - 0.5f) * 20f * d
-            val nx = -dy / dist
-            val ny = dx / dist
-            spawnDot(x + nx * off, y + ny * off)
-        } else if (rnd() < 0.05f) spawnMote(x, y)
+        if (first) { dying = false; gFade = 1f; hasLast = false; spawnAt(x, y); return }
+        if (!hasLast) { spawnAt(x, y); return }
+        if (hypot(x - lastX, y - lastY) >= gap) spawnAt(x, y)
+        else if (rnd() < 0.05f) spawnMote(x, y)
     }
 
     override fun hasLive() = dots.isNotEmpty() || motes.isNotEmpty() || sparks.isNotEmpty() || dust.isNotEmpty()
@@ -3682,7 +3703,7 @@ class PaimonTrail(d: Float) : Trail(d) {
         // setelah jari dilepas semua partikel memudar bersama; jangan muncul lagi saat strokes dibersihkan
         if (releasedAt >= 0L) { dying = true; gFade = fade(now) }
         if (dying && gFade <= 0f) {
-            dots.clear(); motes.clear(); sparks.clear(); dust.clear(); last = null; prev2 = null
+            dots.clear(); motes.clear(); sparks.clear(); dust.clear(); hasLast = false
             return
         }
 
@@ -3693,12 +3714,18 @@ class PaimonTrail(d: Float) : Trail(d) {
                 val p = list[i]
                 p.age += dt
                 if (p.age >= p.life) { list.removeAt(i); i--; continue }
+                if (list === dots) {
+                    // melayang acak: kecepatan berubah sedikit demi sedikit, dibatasi agar tetap pelan
+                    p.vx += (rnd() - 0.5f) * 70f * d * sec
+                    p.vy += (rnd() - 0.5f) * 70f * d * sec
+                    val sp = hypot(p.vx, p.vy)
+                    val mx = 16f * d
+                    if (sp > mx) { p.vx *= mx / sp; p.vy *= mx / sp }
+                }
                 p.x += p.vx * sec; p.y += p.vy * sec
                 i--
             }
         }
-        val l = last
-        if (l != null && !l.alive) { last = null; prev2 = null }
 
         // ── garis penghubung (di bawah titik)
         for (p in dots) {
