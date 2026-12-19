@@ -50,6 +50,12 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
     // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon), diredupkan 5%.
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dimPaint = Paint().apply { color = Color.argb(13, 0, 0, 0) }   // 13/255 ≈ 5%
+    // Latar kisi (wireframe) untuk jejak biasa: garis tipis tiap 20dp, garis utama tiap 4 kotak, titik di persimpangan utama.
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
+    private val gridDot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var gridLines = FloatArray(0)
+    private var gridMajor = FloatArray(0)
+    private var gridDots = FloatArray(0)
     private val srcRect = Rect()
     private val dstRect = RectF()
 
@@ -165,6 +171,55 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         updateRunning()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        buildGrid(w.toFloat(), h.toFloat())
+    }
+
+    private fun buildGrid(w: Float, h: Float) {
+        val step = 20f * d
+        val minor = ArrayList<Float>()
+        val major = ArrayList<Float>()
+        val dots = ArrayList<Float>()
+        val cx = w / 2f
+        val cy = h / 2f
+        // kisi berpusat di tengah supaya simetris; garis utama tiap 4 kotak
+        val nx = (cx / step).toInt() + 1
+        val ny = (cy / step).toInt() + 1
+        for (i in -nx..nx) {
+            val x = cx + i * step
+            if (x < 0f || x > w) continue
+            (if (i % 4 == 0) major else minor).addAll(listOf(x, 0f, x, h))
+        }
+        for (j in -ny..ny) {
+            val y = cy + j * step
+            if (y < 0f || y > h) continue
+            (if (j % 4 == 0) major else minor).addAll(listOf(0f, y, w, y))
+        }
+        for (i in -nx..nx) for (j in -ny..ny) {
+            if (i % 4 != 0 || j % 4 != 0) continue
+            val x = cx + i * step
+            val y = cy + j * step
+            if (x in 0f..w && y in 0f..h) { dots.add(x); dots.add(y) }
+        }
+        gridLines = minor.toFloatArray()
+        gridMajor = major.toFloatArray()
+        gridDots = dots.toFloatArray()
+    }
+
+    private fun drawGrid(canvas: Canvas) {
+        val c = Ui.onSurfaceVariant(context)
+        gridPaint.strokeWidth = 0.6f * d
+        gridPaint.color = withAlpha(c, 0.10f)
+        canvas.drawLines(gridLines, gridPaint)
+        gridPaint.strokeWidth = 1f * d
+        gridPaint.color = withAlpha(c, 0.20f)
+        canvas.drawLines(gridMajor, gridPaint)
+        gridDot.color = withAlpha(c, 0.45f)
+        var i = 0
+        while (i < gridDots.size) { canvas.drawCircle(gridDots[i], gridDots[i + 1], 1.8f * d, gridDot); i += 2 }
+    }
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         updateRunning()
@@ -267,6 +322,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             canvas.drawBitmap(bg, kbMatrix, imagePaint)
             canvas.drawRect(dstRect, dimPaint)
         }
+        else if (width > 0 && height > 0) drawGrid(canvas)
         if (interactive) canvas.drawText(I18n.t("trail.try"), 16f * d, height - 14f * d, hint)
         trail.draw(canvas, now)
         if (running) postInvalidateOnAnimation()
