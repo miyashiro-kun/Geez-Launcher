@@ -43,7 +43,7 @@ class TrailSettingsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp(context), 4.dp(context), 12.dp(context), 32.dp(context))
         }
-        val rows = ArrayList<LinearLayout>()
+        val rows = ArrayList<View>()
         val rowOf = HashMap<TrailType, View>()
         val perRow = if (isLandscape()) 4 else 2   // landscape: lebih banyak kolom
 
@@ -61,8 +61,15 @@ class TrailSettingsActivity : AppCompatActivity() {
         }
         carousel = rv
         bannerRow.addView(rv, Ui.lp(-1, 200.dp(this)))
+        val specialHeader = sectionHeader(I18n.t("trail.special"))
+        col.addView(specialHeader, Ui.lp(-1, -2))
+        rows.add(specialHeader)
         col.addView(bannerRow, Ui.lp(-1, -2, b = 8.dp(this)))
         rows.add(bannerRow)
+
+        val geezHeader = sectionHeader(I18n.t("trail.geez"))
+        col.addView(geezHeader, Ui.lp(-1, -2))
+        rows.add(geezHeader)
 
         for (pair in TrailType.values().filter { it !in banners }.chunked(perRow)) {
             val row = LinearLayout(this)
@@ -79,6 +86,25 @@ class TrailSettingsActivity : AppCompatActivity() {
         Ui.stagger(rows, 80L)
         refreshSelection()
         scrollToSelected(rv, scroll, rowOf)
+    }
+
+    /** Judul bagian (sekat): teks tebal berwarna primer dengan garis tipis memanjang di sebelah kanannya. */
+    private fun sectionHeader(text: String): View {
+        val ctx = this
+        val row = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8.dp(ctx), 14.dp(ctx), 8.dp(ctx), 10.dp(ctx))
+        }
+        val tv = Ui.title(ctx, text).apply {
+            setTextColor(Ui.primary(ctx))
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            maxLines = 1
+        }
+        row.addView(tv, LinearLayout.LayoutParams(-2, -2))
+        val divider = View(ctx).apply { setBackgroundColor(withAlpha(Ui.onSurfaceVariant(ctx), 0.25f)) }
+        row.addView(divider, Ui.lp(0, 1.dp(ctx), 1f, l = 12.dp(ctx)))
+        return row
     }
 
     /**
@@ -164,7 +190,7 @@ class TrailSettingsActivity : AppCompatActivity() {
                     leftMargin = 4.dp(ctx); rightMargin = 4.dp(ctx)
                 }
             }
-            val preview = TrailPreviewView(ctx).apply { interactive = false }
+            val preview = TrailPreviewView(ctx).apply { interactive = false; kenBurns = true }
             frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
 
             val label = Ui.title(ctx, "").apply { maxLines = 1; gravity = Gravity.CENTER }
