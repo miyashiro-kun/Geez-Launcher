@@ -73,7 +73,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin putih bergerigi pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4860,8 +4860,8 @@ class JellyfishTrail(d: Float) : Trail(d) {
  * mengilap (garis tepi hitam, pantulan merah, kilau putih terputus-putus). Di pangkal ada awan asap tebal dan
  * selubung asap bergerigi di kedua sisi lengan (lebar di pangkal, menyempit ke kepalan) yang mengalir ke arah
  * berlawanan gesture seperti api berkobar tapi asap. Di ujung ada kepalan.
- * Petir merah (tebal di tengah, runcing di ujung) menyambar di sekitar kepalan, dan petir hitam-marun keluar dari
- * sekitar lengan. Saat jari dilepas, beberapa petir merah menyambar lalu lengan menyentak balik.
+ * Petir haoshoku haki (hitam-marun berpinggir merah, tebal di tengah, runcing di ujung) menyambar di sekitar kepalan dan
+ * di sekitar lengan. Saat jari dilepas, beberapa petir haki menyambar lalu lengan menyentak balik.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
@@ -4877,13 +4877,14 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var burstDone = true
     private val tauF = 6.2831855f
 
-    // ── angin pecah (efek menembus kecepatan suara): goresan putih bergerigi berbentuk sayap "V" di kiri-kanan lengan,
-    //    muncul di ujung lengan tiap beberapa jarak (setelah jari mulai digeser), lalu terhempas ke belakang
-    //    (berlawanan arah gesture) sambil melebar dan memudar.
-    //    Koordinat lokal tiap sayap: (a, l) = (searah gesture, melintang lengan); a negatif = ke belakang.
+    // ── angin pecah (efek menembus kecepatan suara): bulan sabit dari kepulan ASAP putih, CEKUNGNYA menghadap tinju/touch
+    //    (searah gesture). Muncul di ujung lengan tiap beberapa jarak (setelah jari mulai digeser), lalu terhempas ke
+    //    belakang (berlawanan arah gesture) sambil mengembang, menipis, dan memudar.
+    //    Tiap kepulan punya posisi lokal (a, l) = (searah gesture, melintang lengan); a negatif = ke belakang.
     private class Wind(
         var x: Float, var y: Float, val fx: Float, val fy: Float, var vel: Float, val life: Float,
-        val polys: Array<FloatArray>, val polyA: FloatArray, val streaks: FloatArray
+        val pa: FloatArray, val pl: FloatArray, val pr: FloatArray, val pf: FloatArray,
+        val pdA: FloatArray, val pdL: FloatArray
     ) { var age = 0f }
 
     private val winds = ArrayList<Wind>()
@@ -4896,9 +4897,6 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var firstT = 0L
     private var lastT = 0L
     private var armAge = 0f               // detik sejak sentuhan (petir lengan baru muncul pelan-pelan)
-    private val windPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.MITER; strokeMiter = 5f
-    }
 
     private val maxN = 1500
     private val sx = FloatArray(maxN)
@@ -4982,42 +4980,30 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         }
     }
 
-    /** Satu sayap angin: zig-zag bergerigi dari pangkal (di lengan) keluar ke samping, makin ke ujung makin melengkung ke belakang. */
-    private fun wing(sg: Float, w: Float): FloatArray {
-        val n = 15
-        val o = FloatArray((n + 1) * 2)
-        for (i in 0..n) {
-            val u = i / n.toFloat()
-            var a = -w * 0.30f * u.pow(1.5f)
-            var l = w * u
-            if (i > 0) {
-                l += (rnd() - 0.5f) * w / n * 0.7f
-                // gigi gergaji: titik ganjil menusuk ke belakang, titik genap sedikit maju
-                a += if (i % 2 == 1) -(3f + rnd() * 9f) * d * (0.35f + 0.65f * u)
-                     else rnd() * 2.5f * d * (1f - 0.5f * u)
-                if (i == n) a -= (6f + rnd() * 10f) * d          // ujung sayap runcing panjang
-            }
-            o[i * 2] = a
-            o[i * 2 + 1] = sg * l
-        }
-        return o
-    }
-
+    /** Angin pecah dari asap: bulan sabit yang cekungnya menghadap tinju (searah gesture), tersusun dari kepulan asap. */
     private fun spawnWind(x: Float, y: Float) {
-        if (winds.size >= 9) winds.removeAt(0)
-        val sc = 0.8f + 0.45f * (windSpeed / 1.6f).coerceIn(0f, 1f)      // makin cepat makin lebar
-        val w = (44f + rnd() * 22f) * d * sc
-        val polys = arrayOf(wing(1f, w), wing(-1f, w), wing(1f, w * 0.6f), wing(-1f, w * 0.6f))
-        val pa = floatArrayOf(1f, 1f, 0.65f, 0.65f)
-        val st = FloatArray(9)                                            // 3 garis angin tipis: (lateral, mulai, panjang)
-        for (k in 0 until 3) {
-            val sg = if (k % 2 == 0) 1f else -1f
-            st[k * 3] = sg * (5f + rnd() * 24f) * d
-            st[k * 3 + 1] = -(2f + rnd() * 14f) * d
-            st[k * 3 + 2] = (20f + rnd() * 30f) * d
+        if (winds.size >= 6) winds.removeAt(0)
+        val sc = 0.8f + 0.45f * (windSpeed / 1.6f).coerceIn(0f, 1f)        // makin cepat makin lebar
+        val half = (44f + rnd() * 22f) * d * sc                            // setengah lebar sabit
+        val th = 1.1f                                                      // setengah sudut busur (rad)
+        val rr = half / sin(th)                                            // jari-jari busur
+        val ac = -14f * d + rr                                             // pusat busur: tengah sabit di belakang tinju, ujungnya melengkung maju
+        val n = 15
+        val pa = FloatArray(n); val pl = FloatArray(n); val pr = FloatArray(n); val pf = FloatArray(n)
+        val pdA = FloatArray(n); val pdL = FloatArray(n)
+        for (i in 0 until n) {
+            val f = 2f * i / (n - 1f) - 1f                                 // -1 (ujung kiri) .. 1 (ujung kanan)
+            val ang = th * f
+            pa[i] = ac - rr * cos(ang) + (rnd() - 0.5f) * 5f * d
+            pl[i] = rr * sin(ang) + (rnd() - 0.5f) * 5f * d
+            pf[i] = kotlin.math.abs(f)
+            // tebal di tengah, runcing di ujung (bentuk sabit)
+            pr[i] = (3f + 8.5f * cos(f * 1.5708f).coerceAtLeast(0f)) * d * (0.8f + 0.4f * rnd())
+            pdA[i] = (rnd() - 0.5f) * 22f * d
+            pdL[i] = (rnd() - 0.5f) * 22f * d + f * 14f * d                // asap menyebar pelan, sabit makin lebar
         }
         winds.add(Wind(x - wdx * 8f * d, y - wdy * 8f * d, wdx, wdy,
-            (110f + rnd() * 80f) * d, 650f + rnd() * 350f, polys, pa, st))
+            (110f + rnd() * 80f) * d, 750f + rnd() * 400f, pa, pl, pr, pf, pdA, pdL))
     }
 
     private fun drawWinds(c: Canvas, dt: Long) {
@@ -5032,41 +5018,18 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             b.y -= b.fy * b.vel * sec
             b.vel *= (1f - 1.6f * sec).coerceAtLeast(0f)
             val p = b.age / b.life
-            val al = min(1f, b.age / 70f) * (1f - p).pow(1.3f)
-            val reveal = (b.age / 150f).coerceIn(0f, 1f)                  // sayap tergores dari pangkal ke ujung
-            val spread = 1f + 0.45f * (1f - (1f - p) * (1f - p))          // melebar saat menjauh
+            val al = min(1f, b.age / 90f) * (1f - p).pow(1.2f)
+            val reveal = (b.age / 130f).coerceIn(0f, 1f) * 1.25f          // sabit terbentuk dari tengah ke kedua ujung
+            val t = b.age / 1000f
+            val grow = 1f + 1.0f * p                                        // kepulan mengembang
             val nx = -b.fy
             val ny = b.fx
-            for (q in 0 until 4) {
-                val pts = b.polys[q]
-                val cnt = pts.size / 2
-                val vis = max(2, (cnt * reveal).toInt())
-                path.rewind()
-                for (k in 0 until vis) {
-                    val a = pts[k * 2]
-                    val l = pts[k * 2 + 1] * spread
-                    val wx = b.x + b.fx * a + nx * l
-                    val wy = b.y + b.fy * a + ny * l
-                    if (k == 0) path.moveTo(wx, wy) else path.lineTo(wx, wy)
-                }
-                windPaint.strokeWidth = 4.5f * d
-                windPaint.color = withAlpha(0xFFBFD8FF.toInt(), 0.18f * al * b.polyA[q])
-                c.drawPath(path, windPaint)
-                windPaint.strokeWidth = 1.5f * d
-                windPaint.color = withAlpha(Color.WHITE, 0.95f * al * b.polyA[q])
-                c.drawPath(path, windPaint)
-            }
-            // garis angin tipis yang memanjang ke belakang
-            windPaint.strokeWidth = 1.1f * d
-            windPaint.color = withAlpha(Color.WHITE, 0.75f * al)
-            for (k in 0 until 3) {
-                val l = b.streaks[k * 3] * spread
-                val a0 = b.streaks[k * 3 + 1]
-                val sl = b.streaks[k * 3 + 2] * (0.35f + 0.65f * reveal)
-                c.drawLine(
-                    b.x + b.fx * a0 + nx * l, b.y + b.fy * a0 + ny * l,
-                    b.x + b.fx * (a0 - sl) + nx * l, b.y + b.fy * (a0 - sl) + ny * l, windPaint
-                )
+            for (k in b.pa.indices) {
+                val pk = ((reveal - b.pf[k]) / 0.25f).coerceIn(0f, 1f)
+                if (pk <= 0.01f) continue
+                val a = b.pa[k] + b.pdA[k] * t
+                val l = (b.pl[k] + b.pdL[k] * t) * (1f + 0.3f * p)
+                drawPuff(c, b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, b.pr[k] * grow, 0.8f * al * pk)
             }
             i--
         }
@@ -5140,11 +5103,14 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     /** Gambar satu petir (merah di kepalan, hitam-marun berpinggir merah di lengan). */
     private fun drawBolt(c: Canvas, b: Bolt, al: Float) {
         val h = 2.6f * d * b.w
-        boltPath(b, h * 2.0f); fill.color = withAlpha(0xFFFF2A44.toInt(), 0.26f * al); c.drawPath(path, fill)
+        boltPath(b, h * 2.0f)
+        fill.color = if (b.dark) withAlpha(0xFF8E0A20.toInt(), 0.34f * al) else withAlpha(0xFFFF2A44.toInt(), 0.26f * al)
+        c.drawPath(path, fill)
         boltPath(b, h)
         if (b.dark) {
-            fill.color = withAlpha(0xFF2B0710.toInt(), al); c.drawPath(path, fill)
-            line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 1.2f * d; c.drawPath(path, line)
+            // haoshoku haki: inti hitam-marun, pinggir merah tipis
+            fill.color = withAlpha(0xFF16040A.toInt(), al); c.drawPath(path, fill)
+            line.color = withAlpha(0xFFB5122B.toInt(), al); line.strokeWidth = 1.2f * d; c.drawPath(path, line)
         } else {
             fill.color = withAlpha(0xFFE0102C.toInt(), al); c.drawPath(path, fill)
             boltPath(b, h * 0.38f); fill.color = withAlpha(0xFFFF9AA8.toInt(), al); c.drawPath(path, fill)
@@ -5268,7 +5234,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                 for (i in 0 until 9) {
                     val a = rnd() * tauF
                     val r = (4f + rnd() * 10f) * d
-                    spawnBolt(last.x + kotlin.math.cos(a) * r, last.y + sin(a) * r, a, (50f + rnd() * 80f) * d, 1.5f, true, false, 220f + rnd() * 160f)
+                    spawnBolt(last.x + kotlin.math.cos(a) * r, last.y + sin(a) * r, a, (50f + rnd() * 80f) * d, 1.5f, true, true, 220f + rnd() * 160f)
                 }
             }
             burstDone = true
@@ -5287,7 +5253,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                 boltAcc -= 1f
                 val a = rnd() * tauF
                 val r = (8f + rnd() * 8f) * d
-                spawnBolt(cx + kotlin.math.cos(a) * r, cy + sin(a) * r, a + (rnd() - 0.5f) * 0.8f, (14f + rnd() * 18f) * d, 1f, true)
+                spawnBolt(cx + kotlin.math.cos(a) * r, cy + sin(a) * r, a + (rnd() - 0.5f) * 0.8f, (14f + rnd() * 18f) * d, 1f, true, true)
             }
         }
 
