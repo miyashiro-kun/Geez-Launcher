@@ -5789,7 +5789,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 /**
  * Yu-Gi-Oh! Card Trail: kartu keluar satu per satu di sepanjang goresan jari (berjarak lebar, tidak berdempetan).
  * Tiap kartu muncul dengan kilau kecil, melayang pelan, berputar di bidang layar, dan terbalik (flip) seperti
- * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Setelah beberapa detik kartu PECAH seperti kaca:
+ * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Sebagian kartu (35%) berlapis foil ala kartu rare (lihat [foil]). Setelah beberapa detik kartu PECAH seperti kaca:
  * gambar kartu terpotong jadi ±234 serpihan segitiga yang terlempar dari titik benturan (yang dekat melesat
  * lebih jauh), berputar, melaju ke segala arah, lalu mengecil dan lenyap satu per satu.
  *
@@ -5805,7 +5805,8 @@ class YugiohTrail(d: Float) : Trail(d) {
         val rot0: Float, val rotV: Float,                          // putaran bidang layar (derajat, derajat/detik)
         val flip0: Float, val flipV: Float, val wob: Float, val wobF: Float,   // sudut flip (radian) dan ayunannya
         val tiltAmp: Float, val tiltF: Float,                      // goyangan miring (derajat)
-        val life: Float
+        val life: Float,
+        val rarity: Int, val seed: Float                            // jenis lapisan foil dan fase kilau
     ) {
         var age = 0f
         var face: Bitmap? = null
@@ -5857,9 +5858,185 @@ class YugiohTrail(d: Float) : Trail(d) {
     private val rect2 = RectF()
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val sparkCols = intArrayOf(0xFFFFE9A8.toInt(), 0xFFFFFFFF.toInt(), 0xFF9FD8FF.toInt())
+
+    // ───── lapisan rarity (foil) ─────
+    // Common 65%; sisanya 35% terbagi: Rare, Super, Ultra, Secret, Gold, Ghost, Starlight, Shatterfoil.
+    private companion object {
+        const val R_COMMON = 0
+        const val R_RARE = 1
+        const val R_SUPER = 2
+        const val R_ULTRA = 3
+        const val R_SECRET = 4
+        const val R_GOLD = 5
+        const val R_GHOST = 6
+        const val R_STAR = 7
+        const val R_SHATTER = 8
+        val RARITY_W = floatArrayOf(0.08f, 0.08f, 0.07f, 0.05f, 0.03f, 0.02f, 0.01f, 0.01f)   // untuk R_RARE..R_SHATTER
+        const val COMMON_P = 0.65f
+    }
+
+    private fun pickRarity(): Int {
+        var r = rnd()
+        if (r < COMMON_P) return R_COMMON
+        r -= COMMON_P
+        for (i in RARITY_W.indices) {
+            r -= RARITY_W[i]
+            if (r < 0f) return R_RARE + i
+        }
+        return R_RARE
+    }
+
+    // pita kilau (gradasi dalam satuan: lebar 1 = lebar pita); dipakai lewat transformasi kanvas
+    private val rainbowCols = intArrayOf(
+        0x00FF5A5A, 0xB0FF5A5A.toInt(), 0xB0FFD84A.toInt(), 0xB04AFF8A.toInt(),
+        0xB04AD8FF.toInt(), 0xB08A5AFF.toInt(), 0xB0FF5AE0.toInt(), 0x00FF5AE0
+    )
+    private val rainbowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(-0.5f, 0f, 0.5f, 0f, rainbowCols, null, Shader.TileMode.CLAMP)
+    }
+    private val silverPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(-0.5f, 0f, 0.5f, 0f,
+            intArrayOf(0x00FFFFFF, 0xE0FFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+    }
+    private val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(-0.5f, 0f, 0.5f, 0f,
+            intArrayOf(0x00FFD36B, 0xE6FFE9A0.toInt(), 0x00FFD36B), null, Shader.TileMode.CLAMP)
+    }
+    private val art = RectF()
+    private val nm = RectF()
+    private val hsv = FloatArray(3)
+    private val facetPath = Path()
+
+    // serpihan facet untuk Shatterfoil (tetap sama untuk semua kartu): kisi 4x6 dengan titik digoyang, 48 segitiga
+    private val facetV = FloatArray(48 * 6)
+    private val facetPh = FloatArray(48)
+    init {
+        val rr = Random(7)
+        val gx = FloatArray(5 * 7)
+        val gy = FloatArray(5 * 7)
+        for (j in 0..6) for (i in 0..4) {
+            var x = i / 4f
+            var y = j / 6f
+            if (i in 1..3) x += (rr.nextFloat() - 0.5f) * 0.15f
+            if (j in 1..5) y += (rr.nextFloat() - 0.5f) * 0.10f
+            gx[j * 5 + i] = x; gy[j * 5 + i] = y
+        }
+        var q = 0
+        for (j in 0 until 6) for (i in 0 until 4) {
+            val a0 = j * 5 + i; val b0 = a0 + 1; val c0 = a0 + 5; val d0 = c0 + 1
+            val tris = if (rr.nextBoolean()) intArrayOf(a0, b0, d0, a0, d0, c0) else intArrayOf(a0, b0, c0, b0, d0, c0)
+            for (t in 0..1) {
+                for (v in 0..2) { facetV[q * 6 + v * 2] = gx[tris[t * 3 + v]]; facetV[q * 6 + v * 2 + 1] = gy[tris[t * 3 + v]] }
+                facetPh[q] = rr.nextFloat() * 6.2831855f
+                q++
+            }
+        }
+    }
+
+    /** Pita kilau diagonal pada [r]; [pos] -0.85..0.85 (fraksi lebar [r]) menentukan posisinya. */
+    private fun sheen(c: Canvas, r: RectF, pos: Float, angle: Float, p: Paint, alpha: Float) {
+        if (alpha <= 0.01f) return
+        val rw = r.width()
+        val rh = r.height()
+        val bw = rw * 0.6f
+        val ext = (rw + rh) * 1.5f / bw
+        c.save()
+        c.clipRect(r)
+        c.translate(r.centerX(), r.centerY())
+        c.rotate(angle)
+        c.translate(pos * rw, 0f)
+        c.scale(bw, bw)
+        p.alpha = (255f * alpha).toInt().coerceIn(0, 255)
+        c.drawRect(-1.5f, -ext, 1.5f, ext, p)
+        c.restore()
+    }
+
+    private fun tint(c: Canvas, r: RectF, color: Int, alpha: Float) {
+        fill.color = withAlpha(color, alpha.coerceIn(0f, 1f))
+        c.drawRect(r, fill)
+    }
+
+    /** Garis diagonal halus berwarna pelangi yang bergeser warnanya (pola Secret/Starlight). */
+    private fun hatch(c: Canvas, r: RectF, slash: Boolean, hue: Float, alpha: Float) {
+        hsv[0] = ((hue % 360f) + 360f) % 360f; hsv[1] = 0.5f; hsv[2] = 1f
+        line.color = Color.HSVToColor((255f * alpha).toInt().coerceIn(0, 255), hsv)
+        line.strokeWidth = max(0.7f * d, r.width() * 0.008f)
+        val sp = r.width() * 0.055f
+        val hh = r.height()
+        c.save()
+        c.clipRect(r)
+        var x = r.left - hh
+        while (x < r.right) {
+            if (slash) c.drawLine(x, r.bottom, x + hh, r.top, line) else c.drawLine(x, r.top, x + hh, r.bottom, line)
+            x += sp
+        }
+        c.restore()
+    }
+
+    private fun foil(c: Canvas, k: Card, th: Float, a: Float) {
+        if (k.rarity == R_COMMON) return
+        val w = dst.width()
+        val h = dst.height()
+        art.set(dst.left + w * 0.116f, dst.top + h * 0.181f, dst.left + w * 0.884f, dst.top + h * 0.707f)
+        nm.set(dst.left + w * 0.06f, dst.top + h * 0.03f, dst.left + w * 0.94f, dst.top + h * 0.105f)
+        // kilau bergeser mengikuti putaran/flip kartu seperti pantulan cahaya
+        val ph = (((k.seed + k.age * 0.28f + th * 0.32f) % 1f) + 1f) % 1f
+        val pos = -0.85f + ph * 1.7f
+        val hue = k.seed * 360f + th * 60f + k.age * 90f
+        when (k.rarity) {
+            R_RARE -> {                                                     // hanya judul berkilau perak
+                tint(c, nm, 0xFFFFFFFF.toInt(), 0.16f * a)
+                sheen(c, nm, pos, -20f, silverPaint, 0.95f * a)
+            }
+            R_SUPER -> {                                                    // holofoil di ilustrasi
+                sheen(c, art, pos, -28f, rainbowPaint, 0.7f * a)
+            }
+            R_ULTRA -> {                                                    // judul emas + holofoil
+                tint(c, nm, 0xFFFFD36B.toInt(), 0.30f * a)
+                sheen(c, nm, pos, -20f, goldPaint, 0.95f * a)
+                sheen(c, art, pos, -28f, rainbowPaint, 0.75f * a)
+            }
+            R_SECRET -> {                                                   // judul perak + garis diagonal berubah warna
+                tint(c, nm, 0xFFFFFFFF.toInt(), 0.16f * a)
+                sheen(c, nm, pos, -20f, silverPaint, 0.95f * a)
+                hatch(c, art, true, hue, 0.30f * a)
+                sheen(c, art, pos, -28f, rainbowPaint, 0.35f * a)
+            }
+            R_GOLD -> {                                                     // aksen dan tepi emas metalik
+                tint(c, nm, 0xFFFFD36B.toInt(), 0.30f * a)
+                line.color = withAlpha(0xFFE8B84A.toInt(), 0.85f * a)
+                line.strokeWidth = w * 0.03f
+                c.drawRect(dst.left + w * 0.02f, dst.top + h * 0.015f, dst.right - w * 0.02f, dst.bottom - h * 0.015f, line)
+                sheen(c, dst, pos, -25f, goldPaint, 0.8f * a)
+            }
+            R_GHOST -> {                                                    // ilustrasi pucat keperakan
+                tint(c, art, 0xFFFFFFFF.toInt(), 0.34f * a)
+                sheen(c, dst, pos, -30f, silverPaint, 0.9f * a)
+                sheen(c, art, pos * 0.7f, -30f, rainbowPaint, 0.2f * a)
+            }
+            R_STAR -> {                                                     // silang pelangi di seluruh kartu
+                hatch(c, dst, true, hue, 0.28f * a)
+                hatch(c, dst, false, hue + 120f, 0.28f * a)
+                sheen(c, dst, pos, -28f, rainbowPaint, 0.6f * a)
+            }
+            R_SHATTER -> {                                                  // pecahan kaca berkilau bergantian
+                for (q in 0 until 48) {
+                    val f = max(0f, sin(k.age * 2.2f + th * 1.5f + facetPh[q]))
+                    if (f < 0.05f) continue
+                    facetPath.reset()
+                    facetPath.moveTo(dst.left + facetV[q * 6] * w, dst.top + facetV[q * 6 + 1] * h)
+                    facetPath.lineTo(dst.left + facetV[q * 6 + 2] * w, dst.top + facetV[q * 6 + 3] * h)
+                    facetPath.lineTo(dst.left + facetV[q * 6 + 4] * w, dst.top + facetV[q * 6 + 5] * h)
+                    facetPath.close()
+                    fill.color = withAlpha(0xFFDDF3FF.toInt(), 0.30f * f * a)
+                    c.drawPath(facetPath, fill)
+                }
+                sheen(c, dst, pos, -28f, rainbowPaint, 0.4f * a)
+            }
+        }
+    }
 
     init { YugiohAssets.start() }
 
@@ -5906,7 +6083,7 @@ class YugiohTrail(d: Float) : Trail(d) {
             (rnd() * 2f - 1f) * 35f, sgn() * (10f + rnd() * 30f),
             (rnd() * 2f - 1f) * 0.4f, sgn() * 6.2831855f / life, 0f, 0f,   // satu putaran penuh: awal dan akhir menghadap depan
             6f + rnd() * 10f, 0.8f + rnd() * 1.2f,
-            life
+            life, pickRarity(), rnd()
         )
         k.face = YugiohAssets.takeFace()
         cards.add(k)
@@ -5968,8 +6145,6 @@ class YugiohTrail(d: Float) : Trail(d) {
             s.y += s.vy * ds
             val p = 1f - s.age / s.life
             val r = s.size * (0.4f + 0.6f * p)
-            fill.color = withAlpha(s.col, 0.9f * p)
-            c.drawCircle(s.x, s.y, r * 0.55f, fill)
             line.color = withAlpha(s.col, 0.8f * p)
             line.strokeWidth = max(0.8f * d, r * 0.3f)
             c.drawLine(s.x - r * 2f, s.y, s.x + r * 2f, s.y, line)
@@ -6002,11 +6177,6 @@ class YugiohTrail(d: Float) : Trail(d) {
         if (front && k.face == null) k.face = YugiohAssets.takeFace()
         val ac = abs(cs)
 
-        // pendar keemasan di belakang kartu
-        glow.color = withAlpha(0xFFFFD27A.toInt(), 0.10f * a)
-        c.drawCircle(k.x, k.y, k.h * 0.62f * sc, glow)
-        glow.color = withAlpha(0xFFFFD27A.toInt(), 0.05f * a)
-        c.drawCircle(k.x, k.y, k.h * 0.82f * sc, glow)
         if (ac < 0.03f) return   // tepat menyamping: kartu setipis kertas
 
         build3d(k, th)
@@ -6025,6 +6195,7 @@ class YugiohTrail(d: Float) : Trail(d) {
         } else {
             drawPlaceholder(c, front, a)
         }
+        if (front) foil(c, k, th, a)           // lapisan rare/foil hanya di sisi depan
         // makin miring, makin gelap (kesan cahaya dari depan)
         fill.color = Color.argb((255f * a * (1f - ac) * 0.6f).toInt(), 0, 0, 0)
         c.drawRect(dst, fill)
