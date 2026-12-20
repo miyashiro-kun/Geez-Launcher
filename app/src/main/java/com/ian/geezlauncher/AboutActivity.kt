@@ -86,13 +86,15 @@ class AboutActivity : AppCompatActivity() {
         val credits = Ui.card(this)
         credits.body.addView(Ui.title(this, I18n.t("about.credits")), Ui.lp(-1, -2, b = 4.dp(this)))
         credits.body.addView(Ui.muted(this, I18n.t("about.credits_note")), Ui.lp(-1, -2, b = 6.dp(this)))
-        fun creditRow(name: String, by: String, url: String) {
+        fun creditRow(name: String, by: String, url: String?) {
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 9.dp(context), 0, 9.dp(context))
-                isClickable = true
-                setOnClickListener {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+                if (url != null) {
+                    isClickable = true
+                    setOnClickListener {
+                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+                    }
                 }
             }
             row.addView(Ui.body(this, name), Ui.lp(0, -2, 1.3f))
@@ -106,7 +108,8 @@ class AboutActivity : AppCompatActivity() {
         creditRow("Material Components", "Google · Apache 2.0", "https://github.com/material-components/material-components-android")
         credits.body.addView(Ui.title(this, I18n.t("about.credits_art")), Ui.lp(-1, -2, t = 14.dp(this), b = 4.dp(this)))
         credits.body.addView(Ui.muted(this, I18n.t("about.credits_art_note")), Ui.lp(-1, -2, b = 2.dp(this)))
-        creditRow("Namida", "namidaco", "https://github.com/namidaco/namida")
+        creditRow("@MuchikikeTsune", "Ilustrator", null)
+        creditRow("Namida Music", "namidaco", "https://github.com/namidaco/namida")
         addCard(credits)
 
         setContentView(Ui.screen(this, I18n.t("about.title"), null,

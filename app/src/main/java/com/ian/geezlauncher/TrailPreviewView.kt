@@ -47,7 +47,7 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         color = withAlpha(Ui.onSurfaceVariant(ctx), 0.75f); textSize = 12f * d
     }
 
-    // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon, Rasengan, Jellyda), diredupkan 5%.
+    // Latar bergambar untuk jejak banner (Astral Express, Sunbringer, Paimon, Rasengan, Jellyda, Gomu), diredupkan 5%.
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dimPaint = Paint().apply { color = Color.argb(13, 0, 0, 0) }   // 13/255 ≈ 5%
     // Latar kisi (wireframe) untuk jejak biasa: garis tipis tiap 20dp, garis utama tiap 4 kotak, titik di persimpangan utama.
@@ -65,9 +65,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         var paimonBg: Bitmap? = null
         var rasenganBg: Bitmap? = null
         var jellydaBg: Bitmap? = null
+        var gomuBg: Bitmap? = null
     }
 
-    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON || type == TrailType.RASENGAN || type == TrailType.JELLYFISH
+    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON || type == TrailType.RASENGAN || type == TrailType.JELLYFISH || type == TrailType.GOMU
 
     /** Tiap banner memakai gambarnya sendiri: Astral Express, Sunbringer, dan Paimon. */
     private fun bgImage(): Bitmap? {
@@ -91,6 +92,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             TrailType.JELLYFISH -> {
                 if (jellydaBg == null) jellydaBg = load(R.drawable.jellyda_bg)
                 jellydaBg
+            }
+            TrailType.GOMU -> {
+                if (gomuBg == null) gomuBg = load(R.drawable.gomu_bg)
+                gomuBg
             }
             else -> null
         }

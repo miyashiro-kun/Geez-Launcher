@@ -24,7 +24,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Empat puluh tujuh jenis jejak gestur. */
+/** Empat puluh delapan jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -72,7 +72,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     SLASH("slash", "Tebasan Bilah", "Garis energi pedang yang meruncing dengan bulan sabit tebasan melesat searah gerakanmu, lalu menipis dan lenyap bersama serpihan cahaya."),
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
-    JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan.");
+    JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: lengan baju merah di titik awal, kepalan di ujung jari, asap putih mengepul di sekitarnya, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -131,6 +132,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
             PAIMON -> PaimonTrail(density)
             RASENGAN -> RasenganTrail(density)
             JELLYFISH -> JellyfishTrail(density)
+            GOMU -> GomuPythonTrail(density)
         }
         trail.configure(cfg)
         return trail
@@ -4847,5 +4849,351 @@ class JellyfishTrail(d: Float) : Trail(d) {
         }
         meshPaint.alpha = (255f * al).toInt()
         c.drawBitmapMesh(bmp, JellyAssets.GX, JellyAssets.GY, verts, 0, null, 0, meshPaint)
+    }
+}
+
+// ───────────────────────── 48. Gomu Gomu no Python ─────────────────────────
+
+/**
+ * Gomu Gomu no Python: lengan karet yang memanjang menyusuri goresan jari, berkelok-kelok seperti ular.
+ * Lengan baju merah mengembang di titik awal, lengan marun kehitaman yang mengilap (garis tepi hitam, pantulan merah,
+ * dan kilau putih terputus-putus ala karet yang mengeras) mengikuti seluruh goresan dan makin menipis seiring makin
+ * panjang (meregang), dan kepalan tangan ada di ujung jari. Asap putih lembut mengepul sepanjang lengan dan kepalan. Saat jari dilepas, kepalan menghantam (cincin kejut
+ * dan garis pukulan) lalu lengan menyentak balik ke titik awal seperti karet yang dilepas.
+ *
+ * Semua digambar lewat kode; tidak ada gambar yang disalin.
+ */
+class GomuPythonTrail(d: Float) : Trail(d) {
+    override val fadeMs = 380L
+
+    private class Puff(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) { var age = 0f }
+
+    private val puffs = ArrayList<Puff>()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var puffDist = 0f
+    private var burstX = 0f
+    private var burstY = 0f
+    private var burstBorn = -1L
+    private var burstDone = true
+    private val burstMs = 480L
+
+    private val maxN = 1500
+    private val sx = FloatArray(maxN)
+    private val sy = FloatArray(maxN)
+    private val tx = FloatArray(maxN)
+    private val ty = FloatArray(maxN)
+    private val step = 5.5f * d
+
+    private val skin = 0xFF5E1325.toInt()          // marun gelap
+    private val skinShade = 0xFF14040A.toInt()     // hampir hitam
+    private val skinHi = 0xFFEA3F5C.toInt()        // pantulan merah di sisi terang
+    private val outline = 0xFF12030A.toInt()
+    private val red = 0xFFE5322D.toInt()
+    private val redDark = 0xFFA51616.toInt()
+
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val rimPath = Path()
+    private val rect = RectF()
+
+    // kain lengan baju: gradasi melintang (gelap di tepi, terang di tengah) dan bayangan ke arah pangkal (koordinat lokal)
+    private val sleeveFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, -12f, 0f, 12f,
+            intArrayOf(0xFF7A0E12.toInt(), 0xFFE5322D.toInt(), 0xFFFF6B5C.toInt(), 0xFFE5322D.toInt(), 0xFF8E1010.toInt()),
+            floatArrayOf(0f, 0.28f, 0.42f, 0.70f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val sleeveShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(-21f, 0f, -2f, 0f, intArrayOf(0x73000000, 0x00000000), null, Shader.TileMode.CLAMP)
+    }
+
+    // asap: inti putih lembut + kabut kebiruan di sekelilingnya (gradasi dibuat sekali, radius 1)
+    private val smokeCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFFFFFFF.toInt(), 0xCCFFFFFF.toInt(), 0x00FFFFFF),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val smokeHaze = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFC9CFE6.toInt(), 0x80C9CFE6.toInt(), 0x00C9CFE6),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    }
+    private var smokeAcc = 0f
+    private var curSec = 0f
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) { lastX = x; lastY = y; puffDist = 0f; burstDone = false; burstBorn = -1L; return }
+        puffDist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
+        if (puffDist >= 20f * d) { puffDist = 0f; spawnPuff(x, y, 1f) }
+    }
+
+    private fun spawnPuff(x: Float, y: Float, k: Float) {
+        if (puffs.size >= 90) return
+        val a = rnd() * 6.2831855f
+        val sp = (8f + rnd() * 26f) * d * k
+        puffs.add(Puff(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d,
+            kotlin.math.cos(a) * sp, sin(a) * sp, 700f + rnd() * 700f, (5.5f + rnd() * 4.5f) * d * k))
+    }
+
+    /** Kepulan asap pelan yang naik dari titik di lengan. */
+    private fun spawnWisp(x: Float, y: Float) {
+        if (puffs.size >= 90) return
+        puffs.add(Puff(x + (rnd() - 0.5f) * 6f * d, y + (rnd() - 0.5f) * 6f * d,
+            (rnd() - 0.5f) * 16f * d, -(6f + rnd() * 16f) * d, 800f + rnd() * 800f, (6f + rnd() * 5f) * d))
+    }
+
+    override fun hasLive() = puffs.isNotEmpty() || burstBorn >= 0L
+
+    /** Ambil ulang goresan dengan jarak tetap [step] antar titik (titik terakhir tepat di jari); isi sx/sy, kembalikan jumlahnya. */
+    private fun resample(p: ArrayList<Pt>): Int {
+        val from = max(0, p.size - 2400)
+        var n = 0
+        var cx = p[from].x
+        var cy = p[from].y
+        sx[0] = cx; sy[0] = cy; n = 1
+        var acc = 0f
+        for (i in from + 1 until p.size) {
+            val ex = p[i].x
+            val ey = p[i].y
+            var dx = ex - cx
+            var dy = ey - cy
+            var dist = hypot(dx, dy)
+            while (dist > 0f && dist >= step - acc && n < maxN - 1) {
+                val k = (step - acc) / dist
+                cx += dx * k; cy += dy * k
+                sx[n] = cx; sy[n] = cy; n++
+                dx = ex - cx; dy = ey - cy
+                dist = hypot(dx, dy)
+                acc = 0f
+            }
+            acc += dist; cx = ex; cy = ey
+        }
+        if (hypot(cx - sx[n - 1], cy - sy[n - 1]) > 0.5f && n < maxN) { sx[n] = cx; sy[n] = cy; n++ }
+        return n
+    }
+
+    private fun smooth(n: Int) {
+        if (n < 3) return
+        for (pass in 0 until 2) {
+            System.arraycopy(sx, 0, tx, 0, n); System.arraycopy(sy, 0, ty, 0, n)
+            for (i in 1 until n - 1) {
+                sx[i] = (tx[i - 1] + 2f * tx[i] + tx[i + 1]) / 4f
+                sy[i] = (ty[i - 1] + 2f * ty[i] + ty[i + 1]) / 4f
+            }
+        }
+    }
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val sec = dt / 1000f
+        curSec = sec
+
+        // asap
+        var m = puffs.size - 1
+        while (m >= 0) {
+            val o = puffs[m]
+            o.age += dt
+            if (o.age >= o.life) { puffs.removeAt(m); m--; continue }
+            o.vx *= (1f - 1.4f * sec); o.vy *= (1f - 1.4f * sec)
+            o.x += (o.vx + sin(o.age * 0.004f + o.r) * 8f * d) * sec
+            o.y += o.vy * sec - 9f * d * sec
+            val pr = o.age / o.life
+            val rr = o.r * (1f + 2.2f * pr)
+            val al = (1f - pr) * min(1f, pr / 0.12f + 0.25f)
+            c.save()
+            c.translate(o.x, o.y)
+            c.save(); c.scale(rr * 1.5f, rr * 1.5f)
+            smokeHaze.alpha = (255f * 0.30f * al).toInt(); c.drawCircle(0f, 0f, 1f, smokeHaze)
+            c.restore()
+            c.scale(rr, rr)
+            smokeCore.alpha = (255f * 0.62f * al).toInt(); c.drawCircle(0f, 0f, 1f, smokeCore)
+            c.restore()
+            m--
+        }
+
+        // jari dilepas: hantaman di posisi kepalan terakhir, lalu lengan menyentak balik
+        if (releasedAt >= 0L && !burstDone) {
+            val last = strokes.lastOrNull()?.pts?.lastOrNull()
+            if (last != null) {
+                burstX = last.x; burstY = last.y; burstBorn = now
+                for (i in 0 until 6) spawnPuff(last.x, last.y, 1.8f)
+            }
+            burstDone = true
+        }
+        val frac = if (releasedAt < 0L) 1f else { val e = 1f - fade(now); 1f - e * e }
+        for (s in strokes) if (s.pts.isNotEmpty()) drawArm(c, s.pts, frac, now)
+
+        if (burstBorn >= 0L) {
+            val e = (now - burstBorn) / burstMs.toFloat()
+            if (e >= 1f) burstBorn = -1L else {
+                val a = 1f - e
+                line.strokeWidth = (4f * a + 0.8f) * d
+                line.color = withAlpha(Color.WHITE, 0.9f * a)
+                c.drawCircle(burstX, burstY, (8f + 38f * e) * d, line)
+                line.strokeWidth = 2.2f * d * a + 0.6f * d
+                line.color = withAlpha(0xFFFFF3B0.toInt(), 0.95f * a)
+                for (i in 0 until 12) {
+                    val ang = i * 0.5235988f + 0.2f
+                    val r0 = (12f + 26f * e) * d
+                    val r1 = r0 + (10f + 16f * a) * d
+                    c.drawLine(burstX + kotlin.math.cos(ang) * r0, burstY + sin(ang) * r0,
+                        burstX + kotlin.math.cos(ang) * r1, burstY + sin(ang) * r1, line)
+                }
+            }
+        }
+    }
+
+    private fun drawArm(c: Canvas, p: ArrayList<Pt>, frac: Float, now: Long) {
+        var n = resample(p)
+        if (frac < 1f) n = max(1, 1 + ((n - 1) * frac).toInt())
+        smooth(n)
+
+        // asap mengepul dari titik acak sepanjang lengan (lebih sering dekat kepalan)
+        if (n >= 2) {
+            smokeAcc += 28f * curSec
+            while (smokeAcc >= 1f) {
+                smokeAcc -= 1f
+                val i = ((n - 1) * rnd().pow(0.6f)).toInt().coerceIn(0, n - 1)
+                spawnWisp(sx[i], sy[i])
+            }
+        }
+
+        if (n >= 2) {
+            val len = (n - 1) * step
+            val stretch = (len / (1100f * d)).coerceIn(0f, 1f)
+            val r0 = 6.0f * d * (1f - 0.28f * stretch)          // makin panjang, makin tipis (karet meregang)
+            val lx = -0.62f; val ly = -0.78f                    // arah cahaya (kiri atas)
+
+            // garis tepi, lalu kulit
+            line.color = outline
+            for (i in 1 until n) {
+                line.strokeWidth = 2f * armR(r0, i, now) + 2.6f * d
+                c.drawLine(sx[i - 1], sy[i - 1], sx[i], sy[i], line)
+            }
+            line.color = skin
+            for (i in 1 until n) {
+                line.strokeWidth = 2f * armR(r0, i, now)
+                c.drawLine(sx[i - 1], sy[i - 1], sx[i], sy[i], line)
+            }
+            // bayangan hitam (menjauhi cahaya), pantulan merah, dan kilau putih terputus-putus (menghadap cahaya)
+            for (pass in 0 until 3) {
+                var px = 0f; var py = 0f
+                for (i in 0 until n) {
+                    val a = max(0, i - 1); val b = min(n - 1, i + 1)
+                    var dx = sx[b] - sx[a]; var dy = sy[b] - sy[a]
+                    val l = hypot(dx, dy)
+                    if (l > 0f) { dx /= l; dy /= l }
+                    val nx = -dy; val ny = dx
+                    val r = armR(r0, i, now)
+                    val side = nx * lx + ny * ly
+                    val off = side * (if (pass == 0) -0.50f else if (pass == 1) 0.42f else 0.58f) * r
+                    val qx = sx[i] + nx * off
+                    val qy = sy[i] + ny * off
+                    if (i > 0) {
+                        when (pass) {
+                            0 -> { line.color = withAlpha(skinShade, 0.80f); line.strokeWidth = r * 0.85f }
+                            1 -> { line.color = withAlpha(skinHi, 0.50f); line.strokeWidth = r * 0.55f }
+                            else -> {
+                                val g = (0.5f + 0.5f * sin(i * 0.42f + 1.3f)).pow(0.7f)       // putus-putus seperti permukaan licin
+                                line.color = withAlpha(Color.WHITE, 0.92f * g); line.strokeWidth = r * 0.24f
+                            }
+                        }
+                        c.drawLine(px, py, qx, qy, line)
+                    }
+                    px = qx; py = qy
+                }
+            }
+        }
+
+        // lengan baju merah di titik awal
+        val k = min(n - 1, 5)
+        val sdeg = if (k >= 1) Math.toDegrees(kotlin.math.atan2((sy[k] - sy[0]).toDouble(), (sx[k] - sx[0]).toDouble())).toFloat() else -90f
+        drawSleeve(c, sx[0], sy[0], sdeg)
+
+        // kepalan di ujung jari
+        val a = max(0, n - 4)
+        val fdeg = if (n - 1 > a) Math.toDegrees(kotlin.math.atan2((sy[n - 1] - sy[a]).toDouble(), (sx[n - 1] - sx[a]).toDouble())).toFloat() else sdeg
+        drawFist(c, sx[n - 1], sy[n - 1], fdeg)
+    }
+
+    /** Jari-jari lengan di titik ke-[i]; sedikit bergelombang seperti karet yang bergetar. */
+    private fun armR(r0: Float, i: Int, now: Long): Float = r0 * (1f + 0.07f * sin(i * 0.55f - now * 0.012f))
+
+    /**
+     * Lengan baju merah berbentuk corong dengan bibir bergelombang di mulutnya (tempat lengan keluar):
+     * gradasi kain (gelap di tepi, terang di tengah), bayangan ke arah pangkal, lipatan melengkung gelap dan terang,
+     * dan bibir kain yang berkilau.
+     */
+    private fun drawSleeve(c: Canvas, x: Float, y: Float, deg: Float) {
+        c.save()
+        c.translate(x, y); c.rotate(deg); c.scale(d * 1.1f, d * 1.1f)
+
+        // bibir mulut (halus, 5 gelombang) dari atas ke bawah
+        val cnt = 12
+        rimPath.reset()
+        var px = 0f; var py = 0f
+        for (k in 0..cnt) {
+            val nx = 2.0f * sin(k * 1.45f + 0.7f) + 0.8f * sin(k * 0.6f)
+            val ny = -12f + 24f * k / cnt
+            if (k == 0) { rimPath.moveTo(nx, ny) } else rimPath.quadTo(px, py, (px + nx) / 2f, (py + ny) / 2f)
+            px = nx; py = ny
+        }
+        rimPath.lineTo(px, py)
+
+        // badan: bibir + sisi menyempit ke pangkal + tepi belakang melengkung
+        path.set(rimPath)
+        path.lineTo(-19f, 7.5f)
+        path.quadTo(-22f, 0f, -19f, -7.5f)
+        path.close()
+        c.drawPath(path, sleeveFill)
+        c.drawPath(path, sleeveShade)
+
+        // lipatan kain: melengkung dari lembah bibir ke pangkal
+        line.strokeWidth = 1.2f
+        val ys = floatArrayOf(-8.5f, -3.5f, 2.0f, 7.5f)
+        for (k in ys.indices) {
+            val y0 = ys[k]
+            path.reset()
+            path.moveTo(-0.5f, y0)
+            path.quadTo(-9f, y0 * 0.95f + (if (k % 2 == 0) 2.2f else -2.2f), -19f, y0 * 0.62f)
+            line.color = if (k % 2 == 0) withAlpha(0xFF5E0A0C.toInt(), 0.55f) else withAlpha(0xFFFF9B8A.toInt(), 0.40f)
+            c.drawPath(path, line)
+        }
+
+        // garis tepi gelap dan kilau pada bibir kain
+        line.strokeWidth = 1.4f; line.color = redDark
+        path.set(rimPath)
+        path.lineTo(-19f, 7.5f); path.quadTo(-22f, 0f, -19f, -7.5f); path.close()
+        c.drawPath(path, line)
+        line.strokeWidth = 1.5f; line.color = withAlpha(0xFFFFB3A6.toInt(), 0.85f)
+        c.save(); c.translate(-0.9f, 0f); c.drawPath(rimPath, line); c.restore()
+        c.restore()
+    }
+
+    private fun drawFist(c: Canvas, x: Float, y: Float, deg: Float) {
+        c.save()
+        c.translate(x, y); c.rotate(deg); c.scale(d * 1.25f, d * 1.25f)     // kepalan sedikit lebih besar dari lengan
+        line.strokeWidth = 1.3f; line.color = outline
+        // punggung tangan
+        rect.set(-1.5f, -8.2f, 12.5f, 8.2f)
+        fill.color = skin; c.drawRoundRect(rect, 4.5f, 4.5f, fill)
+        c.drawRoundRect(rect, 4.5f, 4.5f, line)
+        // empat jari yang menggenggam (buku jari di depan)
+        for (k in 0..3) {
+            val cy = -6.0f + k * 4.0f
+            rect.set(7.5f, cy - 2.2f, 15.5f, cy + 2.2f)
+            fill.color = skin; c.drawRoundRect(rect, 2.2f, 2.2f, fill)
+            c.drawRoundRect(rect, 2.2f, 2.2f, line)
+            rect.set(11f, cy - 1.7f, 14.2f, cy - 0.4f)                    // kilau di buku jari
+            fill.color = withAlpha(Color.WHITE, 0.88f); c.drawOval(rect, fill)
+        }
+        // ibu jari melintang di sisi bawah
+        rect.set(2.5f, 4.6f, 12.0f, 9.4f)
+        fill.color = skin; c.drawRoundRect(rect, 2.4f, 2.4f, fill)
+        c.drawRoundRect(rect, 2.4f, 2.4f, line)
+        // kilau putih, pantulan merah, dan bayangan
+        rect.set(5.2f, 5.6f, 9.6f, 6.9f); fill.color = withAlpha(Color.WHITE, 0.8f); c.drawOval(rect, fill)
+        rect.set(0.2f, -6.9f, 5.6f, -3.3f); fill.color = withAlpha(Color.WHITE, 0.5f); c.drawOval(rect, fill)
+        fill.color = withAlpha(skinHi, 0.45f); c.drawCircle(1.5f, 3.2f, 3.2f, fill)
+        fill.color = withAlpha(skinShade, 0.5f); c.drawCircle(6f, 0.5f, 2.4f, fill)
+        c.restore()
     }
 }
