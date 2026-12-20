@@ -5791,7 +5791,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
  * Tiap kartu muncul dengan kilau kecil, melayang pelan, berputar di bidang layar, dan terbalik (flip) seperti
  * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Setelah beberapa detik kartu PECAH seperti kaca:
  * gambar kartu terpotong jadi ±234 serpihan segitiga yang terlempar dari titik benturan (yang dekat melesat
- * lebih jauh), berputar, jatuh karena gravitasi, lalu mengecil dan lenyap satu per satu.
+ * lebih jauh), berputar, melaju ke segala arah, lalu mengecil dan lenyap satu per satu.
  *
  * Sisi belakang: [YugiohAssets.back]; sisi depan: [YugiohAssets.takeFace]. Selama gambar belum siap kartu memakai
  * bingkai polos gambar kode.
@@ -5899,13 +5899,14 @@ class YugiohTrail(d: Float) : Trail(d) {
         val ang = rnd() * 6.2831855f
         val sp = (4f + rnd() * 8f) * d
         val w = (40f + rnd() * 20f) * d
+        val life = 2.9f + rnd() * 0.2f                    // ±3 detik lalu pecah
         val k = Card(
             px, py, cos(ang) * sp, sin(ang) * sp,
             w, w * 86f / 59f,
             (rnd() * 2f - 1f) * 35f, sgn() * (10f + rnd() * 30f),
-            rnd() * 6.2831855f, sgn() * (0.9f + rnd() * 1.3f), 0.5f + rnd(), 1f + rnd() * 2f,
+            (rnd() * 2f - 1f) * 0.4f, sgn() * 6.2831855f / life, 0f, 0f,   // satu putaran penuh: awal dan akhir menghadap depan
             6f + rnd() * 10f, 0.8f + rnd() * 1.2f,
-            2.8f + rnd() * 2.6f
+            life
         )
         k.face = YugiohAssets.takeFace()
         cards.add(k)
@@ -5922,7 +5923,16 @@ class YugiohTrail(d: Float) : Trail(d) {
 
     override fun hasLive(): Boolean = cards.isNotEmpty() || sparks.isNotEmpty() || shatters.isNotEmpty()
 
-    private fun flipOf(k: Card): Float = k.flip0 + k.flipV * k.age + k.wob * sin(k.wobF * k.age)
+    /**
+     * Sudut flip. Fase [phi] naik rata-rata, lalu dibengkokkan dengan `phi - A*sin(phi)` (A < 1, tetap searah)
+     * sehingga flip melambat di sisi depan dan bergegas melewati sisi belakang: gambar kartu tampil ±70% waktu,
+     * punggung kartu ±30%. (Rumus lama menambah ayunan acak yang bisa membalik arah putar, sehingga satu kartu
+     * bisa "tersangkut" lama di sisi belakang.)
+     */
+    private fun flipOf(k: Card): Float {
+        val phi = k.flip0 + k.flipV * k.age
+        return phi - 0.55f * sin(phi)
+    }
 
     override fun render(c: Canvas, now: Long, dt: Long) {
         val ds = dt / 1000f
@@ -5930,8 +5940,8 @@ class YugiohTrail(d: Float) : Trail(d) {
         while (i < cards.size) {
             val k = cards[i]
             k.age += ds
-            // pecah saat umurnya habis, tapi tunggu sampai kartu cukup menghadap layar (bukan tepat menyamping)
-            if (k.age >= k.life && (abs(cos(flipOf(k))) >= 0.45f || k.age > k.life + 1.5f)) {
+            // pecah tepat saat umurnya habis (flip diatur supaya saat itu kartu menghadap depan)
+            if (k.age >= k.life) {
                 shatter(k)
                 cards.removeAt(i)
                 continue
@@ -6100,7 +6110,7 @@ class YugiohTrail(d: Float) : Trail(d) {
                 val near = (1f - dist / (k.h * 1.1f) * 0.55f).coerceIn(0.3f, 1f)   // dekat benturan melesat lebih jauh
                 val sp = (50f + rnd() * 220f) * d * near
                 sh.vx[q] = ux * sp + (rnd() - 0.5f) * 30f * d
-                sh.vy[q] = uy * sp - rnd() * 60f * d
+                sh.vy[q] = uy * sp + (rnd() - 0.5f) * 30f * d
                 sh.om[q] = (rnd() * 2f - 1f) * 10f
                 sh.life[q] = 0.8f + rnd() * 0.8f
                 if (sh.life[q] > sh.maxLife) sh.maxLife = sh.life[q]
@@ -6112,7 +6122,6 @@ class YugiohTrail(d: Float) : Trail(d) {
     }
 
     private fun drawShatter(c: Canvas, sh: Shatter, ds: Float) {
-        val g = 520f * d
         val drag = (1f - 1.2f * ds).coerceAtLeast(0f)
         for (q in 0 until sh.n) {
             val o = q * 6
@@ -6122,7 +6131,7 @@ class YugiohTrail(d: Float) : Trail(d) {
                 continue
             }
             sh.vx[q] *= drag
-            sh.vy[q] += g * ds
+            sh.vy[q] *= drag
             sh.cx[q] += sh.vx[q] * ds
             sh.cy[q] += sh.vy[q] * ds
             sh.ang[q] += sh.om[q] * ds
