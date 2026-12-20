@@ -4865,7 +4865,8 @@ class JellyfishTrail(d: Float) : Trail(d) {
  *
  * Seluruh asap, lengan, dan kepalan memakai CEL SHADING ala anime (setara Blender: Diffuse BSDF -> Shader to RGB ->
  * Color Ramp konstan): pita warna datar bertepi tegas menurut arah cahaya kiri-atas; lengan dan kepalan
- * hitam -> marun -> marun terang -> putih, asap berupa siluet awan bebas (putih + bayangan lavender, bukan bola) dengan ekor runcing.
+ * hitam -> marun -> marun terang -> putih, asap berupa siluet awan bebas (putih + bayangan lavender, bukan bola). Hanya ada angin sabit dan awan di pangkal lengan
+ * (tetesan yang ekornya bergoyang menjauhi gesture); tidak ada asap di sepanjang lengan.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
@@ -4990,7 +4991,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             windSpeed += (step / dtMs / d - windSpeed) * 0.3f
         }
         puffDist += step; lastX = x; lastY = y
-        if (puffDist >= 20f * d) { puffDist = 0f; spawnPuff(x, y, 1f) }
+        // (tidak ada lagi asap yang ditinggalkan di sepanjang gesture; asap hanya angin sabit + awan di pangkal lengan)
 
         // angin pecah: baru muncul beberapa saat setelah jari mulai digeser, lalu berulang dengan jarak acak
         windMoved += step
@@ -5304,23 +5305,6 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             tx[i] = -dy; ty[i] = dx
         }
 
-        // asap tebal di pangkal lengan, mengalir ke arah berlawanan gesture (paling banyak di dekat awal)
-        if (n >= 2) {
-            smokeAcc += 46f * curSec
-            while (smokeAcc >= 1f) {
-                smokeAcc -= 1f
-                val atStart = rnd() < 0.3f
-                val tt = if (atStart) 0f else rnd().pow(2.2f)
-                val i = ((n - 1) * tt).toInt().coerceIn(0, n - 1)
-                val dx = ty[i]; val dy = -tx[i]                  // arah lengan
-                val w = r0 * (1.2f + 6.5f * (1f - tt).pow(1.3f))
-                val off = (rnd() - 0.5f) * 1.6f * w
-                val back = if (atStart) rnd() * 8f * d else 0f
-                spawnPlume(sx[i] - dx * back - dy * off, sy[i] - dy * back + dx * off, -dx, -dy,
-                    (60f + rnd() * 50f) * d, (5f + 8f * (1f - tt)) * d)
-            }
-        }
-
         // arah lengan di pangkal (dan di ujung) untuk awan dan kepalan
         val k0 = min(n - 1, 5)
         val sdeg = if (k0 >= 1) Math.toDegrees(kotlin.math.atan2((sy[k0] - sy[0]).toDouble(), (sx[k0] - sx[0]).toDouble())).toFloat() else -90f
@@ -5452,7 +5436,9 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 
     // awan kabut tempat lengan keluar: posisi tetap (diacak sekali), bergerak pelan seperti berputar
     private val nBack = 8
-    private val nFront = 4
+    private val nFront = 5                // 4 -> 5 gumpalan di atas lengan (+~30%)
+    private val backScale = 0.65f         // asap di bawah lengan dikecilkan ~35%
+    private val frontBoost = 1.3f         // asap di atas lengan (menutupi ujung lengan) ~30% lebih besar/banyak
     private val cbx = FloatArray(nBack); private val cby = FloatArray(nBack); private val cbr = FloatArray(nBack); private val cbp = FloatArray(nBack)
     private val cfx = FloatArray(nFront); private val cfy = FloatArray(nFront); private val cfr = FloatArray(nFront); private val cfp = FloatArray(nFront)
     init {
@@ -5471,26 +5457,65 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         }
     }
 
-    /** Awan kabut di titik awal. [front] = false: lapisan belakang (sebelum lengan); true: lapisan depan yang menutupi pangkal lengan. */
+    /**
+     * Awan kabut di titik awal. [front] = false: lapisan di BAWAH lengan; true: lapisan di ATAS lengan yang menutupi ujung
+     * (pangkal) lengan.
+     *
+     * Lapisan bawah berbentuk TETESAN AIR yang ekornya menghadap BERLAWANAN arah gesture (menjauhi lengan). Ekornya
+     * bergoyang seperti gelombang yang merambat ke ujung, panjangnya naik-turun, dan ujungnya menyentak bergantian, jadi
+     * bentuknya terus berubah dan tidak selalu seperti tetesan.
+     */
     private fun drawCloud(c: Canvas, x0: Float, y0: Float, deg: Float, now: Long, a: Float, front: Boolean) {
         val rad = Math.toRadians(deg.toDouble())
-        val cx = x0 - kotlin.math.cos(rad).toFloat() * 5f * d          // sedikit ke belakang supaya lengan menjulur keluar dari awan
-        val cy = y0 - sin(rad).toFloat() * 5f * d
+        val fx = kotlin.math.cos(rad).toFloat()            // arah lengan di pangkal (searah gesture)
+        val fy = sin(rad).toFloat()
         if (!front) {
+            val cx = x0 - fx * 5f * d                       // sedikit ke belakang supaya lengan menjulur keluar dari awan
+            val cy = y0 - fy * 5f * d
             val sz = (1.6f * a).coerceIn(0f, 1f).pow(0.6f)
+            val sc = backScale
+            // kepala tetesan (dikecilkan)
             for (k in 0 until nBack) {
                 val t = now * 0.0016f * (1f + k * 0.13f) + cbp[k]
-                val rr = cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)) * sz
-                queueLump(cx + (cbx[k] + 3f * sin(t)) * d, cy + (cby[k] + 3f * kotlin.math.cos(t)) * d,
+                val rr = cbr[k] * d * sc * (1f + 0.08f * sin(now * 0.003f + k)) * sz
+                queueLump(cx + (cbx[k] * sc + 3f * sin(t)) * d, cy + (cby[k] * sc + 3f * kotlin.math.cos(t)) * d,
                     rr * (0.85f + 0.25f * sin(cbp[k] * 3f)), rr, cbp[k] * 57.3f + t * 20f, 0f, 0f, 0f, 0f)
             }
+            // ekor tetesan: menjauhi gesture, bergoyang
+            val bx = -fx
+            val by = -fy
+            val px = -by
+            val py = bx
+            val headR = 10f * d * sz
+            val tailL = (58f + 16f * sin(now * 0.0031f) + 9f * sin(now * 0.0077f + 1f)) * d * sz
+            val ph = now * 0.0062f
+            val m = 8
+            val bdeg = Math.toDegrees(kotlin.math.atan2(by.toDouble(), bx.toDouble())).toFloat()
+            var tipX = cx
+            var tipY = cy
+            var tipR = headR
+            for (j in 1..m) {
+                val s = j / m.toFloat()
+                val along = headR * 0.7f + s * tailL
+                // gelombang merambat ke ujung (dua harmonik), makin besar di ujung
+                val wig = (sin(ph - s * 5.5f) + 0.5f * sin(now * 0.0105f - s * 9f + 1.3f)) * 6.5f * d * s * sz
+                val rj = headR * (1f - s).pow(0.85f) + 0.6f * d
+                val lx = cx + bx * along + px * wig
+                val ly = cy + by * along + py * wig
+                queueLump(lx, ly, rj * (0.9f + 0.2f * sin(j * 2.3f)), rj, bdeg + j * 13f, 0f, 0f, 0f, 0f)
+                tipX = lx; tipY = ly; tipR = rj
+            }
+            // ujung runcing yang menyentak ke kiri-kanan bergantian
+            val flick = sin(ph * 1.3f)
+            queueLump(tipX, tipY, tipR, tipR, bdeg, headR * 1.1f, bx + px * 0.5f * flick, by + py * 0.5f * flick, if (flick > 0f) 1f else -1f)
             flushSmoke(c)
         } else {
-            val sz = (0.4f * a).coerceIn(0f, 1f).pow(0.6f)
+            val sz = (0.48f * frontBoost * a).coerceIn(0f, 1f).pow(0.6f)
             for (k in 0 until nFront) {
                 val t = now * 0.0021f + cfp[k]
                 val rr = cfr[k] * d * sz
-                queueLump(x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d,
+                // sedikit digeser ke depan supaya ujung lengan benar-benar tertutup
+                queueLump(x0 + fx * 3f * d + (cfx[k] + 3f * sin(t)) * d, y0 + fy * 3f * d + (cfy[k] + 3f * kotlin.math.cos(t)) * d,
                     rr * (0.85f + 0.25f * sin(cfp[k] * 3f)), rr, cfp[k] * 57.3f, 0f, 0f, 0f, 0f)
             }
             flushSmoke(c)
