@@ -4865,14 +4865,26 @@ class JellyfishTrail(d: Float) : Trail(d) {
  *
  * Seluruh asap, lengan, dan kepalan memakai CEL SHADING ala anime (setara Blender: Diffuse BSDF -> Shader to RGB ->
  * Color Ramp konstan): pita warna datar bertepi tegas menurut arah cahaya kiri-atas; lengan dan kepalan
- * hitam -> marun -> marun terang -> putih, asap bayangan -> dasar -> terang -> kilau.
+ * hitam -> marun -> marun terang -> putih, asap berupa siluet awan bebas (putih + bayangan lavender, bukan bola) dengan ekor runcing.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
 class GomuPythonTrail(d: Float) : Trail(d) {
     override val fadeMs = 380L
 
-    private class Puff(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) { var age = 0f }
+    private class Puff(var x: Float, var y: Float, var vx: Float, var vy: Float, val life: Float, val r: Float) {
+        var age = 0f
+        val sq = 0.8f + Random.nextFloat() * 0.5f              // lonjong, bukan bulat
+        val rot = Random.nextFloat() * 180f
+        val curl = if (Random.nextBoolean()) 1f else -1f       // arah lengkung ujung ekor
+        var tail = 0f                                          // panjang ekor (x jari-jari); 0 = gumpalan tanpa ekor
+        val dirx: Float
+        val diry: Float
+        init {
+            val l = hypot(vx, vy)
+            if (l > 0.001f) { dirx = vx / l; diry = vy / l } else { dirx = 0f; diry = -1f }
+        }
+    }
 
     private val puffs = ArrayList<Puff>()
     private var lastX = 0f
@@ -4924,10 +4936,17 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     //    Tidak ada gradasi/alpha lembut di badan; asap memudar dengan MENGECIL, bukan menipis.
     private val lightX = -0.62f
     private val lightY = -0.78f
-    private val smokeSh = 0xFF8793C4.toInt()       // asap: bayangan (biru keunguan)
-    private val smokeBase = 0xFFC9D3EE.toInt()     // asap: dasar
-    private val smokeLit = 0xFFEEF3FC.toInt()      // asap: sisi terang
-    private val smokeHi = 0xFFFFFFFF.toInt()       // asap: kilau
+    private val smokeSh = 0xFFA4ACD3.toInt()       // asap: bayangan (abu-abu lavender)
+    private val smokeLit = 0xFFFFFFFF.toInt()      // asap: bagian terang (putih)
+
+    // Antrean gumpalan asap. Asap digambar per KELOMPOK (bukan per bola): semua gumpalan kelompok digambar dulu sebagai
+    // siluet bayangan, lalu sekali lagi (digeser ke arah cahaya, sedikit lebih kecil) sebagai siluet putih. Karena warnanya
+    // datar, gumpalan yang bertumpuk menyatu jadi satu awan berbentuk bebas dengan bayangan bulan sabit di sisi bawah-kanan.
+    private val qx = FloatArray(400); private val qy = FloatArray(400)
+    private val qrx = FloatArray(400); private val qry = FloatArray(400)
+    private val qrot = FloatArray(400); private val qtl = FloatArray(400)
+    private val qdx = FloatArray(400); private val qdy = FloatArray(400); private val qcu = FloatArray(400)
+    private var qn = 0
     private val rect2 = RectF()
     private var smokeAcc = 0f
     private var curSec = 0f
@@ -5034,8 +5053,11 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                 if (pk <= 0.01f) continue
                 val a = b.pa[k] + b.pdA[k] * t
                 val l = (b.pl[k] + b.pdL[k] * t) * (1f + 0.3f * p)
-                drawPuff(c, b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, b.pr[k] * grow, al * pk)
+                val rr = b.pr[k] * grow * (al * pk).coerceIn(0f, 1f).pow(0.6f)
+                if (rr < 0.6f * d) continue
+                queueLump(b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, rr * (0.85f + 0.3f * ((k * 7) % 5) / 4f), rr, k * 37f, 0f, 0f, 0f, 0f)
             }
+            flushSmoke(c)
             i--
         }
     }
@@ -5045,14 +5067,16 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         val a = rnd() * 6.2831855f
         val sp = (8f + rnd() * 26f) * d * k
         puffs.add(Puff(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d,
-            kotlin.math.cos(a) * sp, sin(a) * sp, 700f + rnd() * 700f, (5.5f + rnd() * 4.5f) * d * k))
+            kotlin.math.cos(a) * sp, sin(a) * sp, 700f + rnd() * 700f, (5.5f + rnd() * 4.5f) * d * k)
+            .also { it.tail = if (rnd() < 0.35f) 0.6f + rnd() * 0.8f else 0f })
     }
 
     /** Asap tebal yang mengalir ke belakang (arah ([bx],[by]) = berlawanan arah gesture), seperti api berkobar tapi asap. */
     private fun spawnPlume(x: Float, y: Float, bx: Float, by: Float, sp: Float, size: Float) {
         if (puffs.size >= 170) return
         val sd = (rnd() - 0.5f) * 16f * d
-        puffs.add(Puff(x, y, bx * sp - by * sd, by * sp + bx * sd, 600f + rnd() * 600f, size))
+        puffs.add(Puff(x, y, bx * sp - by * sd, by * sp + bx * sd, 600f + rnd() * 600f, size)
+            .also { it.tail = 1.4f + rnd() * 1.8f })       // ekor runcing seperti lidah asap
     }
 
     /** Satu petir bergerigi dari ([x],[y]) ke arah [ang]: tebal di tengah, runcing di kedua ujung. [dark] = petir hitam-marun berpinggir merah. */
@@ -5222,9 +5246,11 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             val grow = 1f + 1.2f * pr                                          // mengembang
             val tail = ((pr - 0.55f) / 0.45f).coerceIn(0f, 1f)
             val vis = min(1f, o.age / 90f) * (1f - tail * tail)               // muncul cepat, lalu mengecil hingga hilang
-            drawPuff(c, o.x, o.y, o.r * grow, vis)
+            val rr = o.r * grow * vis.coerceIn(0f, 1f).pow(0.6f)
+            if (rr >= 0.6f * d) queueLump(o.x, o.y, rr * o.sq, rr, o.rot, rr * o.tail * (1f - 0.5f * pr), -o.dirx, -o.diry, o.curl)
             m--
         }
+        flushSmoke(c)
 
         // jari dilepas: petir merah menyambar di sekitar kepalan terakhir
         if (releasedAt >= 0L && !burstDone) {
@@ -5375,17 +5401,53 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         drawFist(c, sx[n - 1], sy[n - 1], fdeg)
     }
 
+    /** Masukkan satu gumpalan asap ke antrean: elips ([rx] x [ry], putar [rotDeg]) plus ekor runcing sepanjang [tl] ke arah ([tdx],[tdy]). */
+    private fun queueLump(x: Float, y: Float, rx: Float, ry: Float, rotDeg: Float, tl: Float, tdx: Float, tdy: Float, cu: Float) {
+        if (qn >= qx.size) return
+        qx[qn] = x; qy[qn] = y; qrx[qn] = rx; qry[qn] = ry; qrot[qn] = rotDeg
+        qtl[qn] = tl; qdx[qn] = tdx; qdy[qn] = tdy; qcu[qn] = cu
+        qn++
+    }
+
     /**
-     * Satu kepulan asap bergaya anime (cel shading): empat pita warna datar bertepi tegas, tersusun dari lingkaran
-     * bergeser ke arah cahaya (bayangan -> dasar -> terang -> kilau). [al] 0..1 mengatur UKURAN (hilang dengan mengecil).
+     * Gambar semua gumpalan di antrean sebagai satu awan cel: siluet bayangan lavender, lalu siluet putih yang digeser ke
+     * arah cahaya sehingga bayangan tersisa di tepi bawah-kanan (juga di celah antar gumpalan dan di sepanjang ekor).
      */
-    private fun drawPuff(c: Canvas, x: Float, y: Float, r: Float, al: Float) {
-        val rr = r * al.coerceIn(0f, 1f).pow(0.6f)
-        if (rr < 0.6f * d) return
-        fill.color = smokeSh; c.drawCircle(x, y, rr, fill)
-        fill.color = smokeBase; c.drawCircle(x + lightX * 0.16f * rr, y + lightY * 0.16f * rr, rr * 0.84f, fill)
-        fill.color = smokeLit; c.drawCircle(x + lightX * 0.30f * rr, y + lightY * 0.30f * rr, rr * 0.55f, fill)
-        fill.color = smokeHi; c.drawCircle(x + lightX * 0.42f * rr, y + lightY * 0.42f * rr, rr * 0.20f, fill)
+    private fun flushSmoke(c: Canvas) {
+        if (qn == 0) return
+        for (pass in 0..1) {
+            fill.color = if (pass == 0) smokeSh else smokeLit
+            val sc = if (pass == 0) 1f else 0.86f
+            for (i in 0 until qn) {
+                val r = (qrx[i] + qry[i]) * 0.5f * sc
+                val m = if (pass == 0) 0f else 0.20f * (qrx[i] + qry[i]) * 0.5f
+                val x = qx[i] + lightX * m
+                val y = qy[i] + lightY * m
+                c.save(); c.translate(x, y); c.rotate(qrot[i])
+                rect.set(-qrx[i] * sc, -qry[i] * sc, qrx[i] * sc, qry[i] * sc)
+                c.drawOval(rect, fill)
+                c.restore()
+                val tl = qtl[i] * (if (pass == 0) 1f else 0.8f)
+                if (tl > 0.5f * d) {
+                    val dx = qdx[i]; val dy = qdy[i]
+                    val px = -dy; val py = dx
+                    val cu = qcu[i]
+                    path.reset()
+                    path.moveTo(x + px * r * 0.92f, y + py * r * 0.92f)
+                    path.quadTo(
+                        x + dx * (r + tl * 0.55f) + px * (r * 0.55f + cu * tl * 0.25f),
+                        y + dy * (r + tl * 0.55f) + py * (r * 0.55f + cu * tl * 0.25f),
+                        x + dx * (r + tl) + px * cu * tl * 0.4f, y + dy * (r + tl) + py * cu * tl * 0.4f)
+                    path.quadTo(
+                        x + dx * (r + tl * 0.45f) - px * r * 0.55f + px * cu * tl * 0.1f,
+                        y + dy * (r + tl * 0.45f) - py * r * 0.55f + py * cu * tl * 0.1f,
+                        x - px * r * 0.92f, y - py * r * 0.92f)
+                    path.close()
+                    c.drawPath(path, fill)
+                }
+            }
+        }
+        qn = 0
     }
 
     // awan kabut tempat lengan keluar: posisi tetap (diacak sekali), bergerak pelan seperti berputar
@@ -5415,16 +5477,23 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         val cx = x0 - kotlin.math.cos(rad).toFloat() * 5f * d          // sedikit ke belakang supaya lengan menjulur keluar dari awan
         val cy = y0 - sin(rad).toFloat() * 5f * d
         if (!front) {
+            val sz = (1.6f * a).coerceIn(0f, 1f).pow(0.6f)
             for (k in 0 until nBack) {
                 val t = now * 0.0016f * (1f + k * 0.13f) + cbp[k]
-                drawPuff(c, cx + (cbx[k] + 3f * sin(t)) * d, cy + (cby[k] + 3f * kotlin.math.cos(t)) * d,
-                    cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)), 1.6f * a)
+                val rr = cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)) * sz
+                queueLump(cx + (cbx[k] + 3f * sin(t)) * d, cy + (cby[k] + 3f * kotlin.math.cos(t)) * d,
+                    rr * (0.85f + 0.25f * sin(cbp[k] * 3f)), rr, cbp[k] * 57.3f + t * 20f, 0f, 0f, 0f, 0f)
             }
+            flushSmoke(c)
         } else {
+            val sz = (0.4f * a).coerceIn(0f, 1f).pow(0.6f)
             for (k in 0 until nFront) {
                 val t = now * 0.0021f + cfp[k]
-                drawPuff(c, x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d, cfr[k] * d, 0.40f * a)
+                val rr = cfr[k] * d * sz
+                queueLump(x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d,
+                    rr * (0.85f + 0.25f * sin(cfp[k] * 3f)), rr, cfp[k] * 57.3f, 0f, 0f, 0f, 0f)
             }
+            flushSmoke(c)
         }
     }
 
