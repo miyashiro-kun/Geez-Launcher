@@ -73,7 +73,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal bergaya anime (cel shading) berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4863,6 +4863,10 @@ class JellyfishTrail(d: Float) : Trail(d) {
  * Petir haoshoku haki (hitam-marun berpinggir merah, tebal di tengah, runcing di ujung) menyambar di sekitar kepalan dan
  * di sekitar lengan. Saat jari dilepas, beberapa petir haki menyambar lalu lengan menyentak balik.
  *
+ * Seluruh asap, lengan, dan kepalan memakai CEL SHADING ala anime (setara Blender: Diffuse BSDF -> Shader to RGB ->
+ * Color Ramp konstan): pita warna datar bertepi tegas menurut arah cahaya kiri-atas; lengan dan kepalan
+ * hitam -> marun -> marun terang -> putih, asap bayangan -> dasar -> terang -> kilau.
+ *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
 class GomuPythonTrail(d: Float) : Trail(d) {
@@ -4907,7 +4911,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 
     private val skin = 0xFF5E1325.toInt()          // marun gelap
     private val skinShade = 0xFF14040A.toInt()     // hampir hitam
-    private val skinHi = 0xFFEA3F5C.toInt()        // pantulan merah di sisi terang
+    private val skinHi = 0xFFA3243F.toInt()        // marun terang (pita terang pada ramp cel)
     private val outline = 0xFF12030A.toInt()
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -4915,15 +4919,16 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private val path = Path()
     private val rect = RectF()
 
-    // asap: inti putih lembut + kabut kebiruan di sekelilingnya (gradasi dibuat sekali, radius 1)
-    private val smokeCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFFFFFFF.toInt(), 0xCCFFFFFF.toInt(), 0x00FFFFFF),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-    }
-    private val smokeHaze = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFC9CFE6.toInt(), 0x80C9CFE6.toInt(), 0x00C9CFE6),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-    }
+    // ── CEL SHADING (setara Blender: Diffuse BSDF -> Shader to RGB -> Color Ramp, interpolasi Constant).
+    //    Setiap bentuk dibagi jadi pita warna datar bertepi tegas menurut arah cahaya (kiri-atas): bayangan, dasar, terang, kilau.
+    //    Tidak ada gradasi/alpha lembut di badan; asap memudar dengan MENGECIL, bukan menipis.
+    private val lightX = -0.62f
+    private val lightY = -0.78f
+    private val smokeSh = 0xFF8793C4.toInt()       // asap: bayangan (biru keunguan)
+    private val smokeBase = 0xFFC9D3EE.toInt()     // asap: dasar
+    private val smokeLit = 0xFFEEF3FC.toInt()      // asap: sisi terang
+    private val smokeHi = 0xFFFFFFFF.toInt()       // asap: kilau
+    private val rect2 = RectF()
     private var smokeAcc = 0f
     private var curSec = 0f
 
@@ -5029,7 +5034,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                 if (pk <= 0.01f) continue
                 val a = b.pa[k] + b.pdA[k] * t
                 val l = (b.pl[k] + b.pdL[k] * t) * (1f + 0.3f * p)
-                drawPuff(c, b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, b.pr[k] * grow, 0.8f * al * pk)
+                drawPuff(c, b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, b.pr[k] * grow, al * pk)
             }
             i--
         }
@@ -5214,16 +5219,10 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             o.x += (o.vx + sin(o.age * 0.004f + o.r) * 8f * d) * sec
             o.y += o.vy * sec - 3f * d * sec
             val pr = o.age / o.life
-            val rr = o.r * (1f + 2.2f * pr)
-            val al = (1f - pr) * min(1f, pr / 0.12f + 0.25f)
-            c.save()
-            c.translate(o.x, o.y)
-            c.save(); c.scale(rr * 1.5f, rr * 1.5f)
-            smokeHaze.alpha = (255f * 0.30f * al).toInt(); c.drawCircle(0f, 0f, 1f, smokeHaze)
-            c.restore()
-            c.scale(rr, rr)
-            smokeCore.alpha = (255f * 0.62f * al).toInt(); c.drawCircle(0f, 0f, 1f, smokeCore)
-            c.restore()
+            val grow = 1f + 1.2f * pr                                          // mengembang
+            val tail = ((pr - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            val vis = min(1f, o.age / 90f) * (1f - tail * tail)               // muncul cepat, lalu mengecil hingga hilang
+            drawPuff(c, o.x, o.y, o.r * grow, vis)
             m--
         }
 
@@ -5348,15 +5347,18 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                     val qx = sx[i] + nx * off
                     val qy = sy[i] + ny * off
                     if (i > 0) {
+                        // ramp cel: hitam (bayangan) -> marun (dasar, sudah digambar) -> marun terang -> putih (kilau), semua tegas
+                        var on = true
                         when (pass) {
-                            0 -> { line.color = withAlpha(skinShade, 0.80f); line.strokeWidth = r * 0.85f }
-                            1 -> { line.color = withAlpha(skinHi, 0.50f); line.strokeWidth = r * 0.55f }
+                            0 -> { line.color = skinShade; line.strokeWidth = r * 0.85f }
+                            1 -> { line.color = skinHi; line.strokeWidth = r * 0.55f }
                             else -> {
-                                val g = (0.5f + 0.5f * sin(i * 0.42f + 1.3f)).pow(0.7f)       // putus-putus seperti permukaan licin
-                                line.color = withAlpha(Color.WHITE, 0.92f * g); line.strokeWidth = r * 0.24f
+                                // kilau putih terputus-putus, di-threshold supaya tepinya tegas (bukan memudar)
+                                on = (0.5f + 0.5f * sin(i * 0.42f + 1.3f)) > 0.55f
+                                line.color = Color.WHITE; line.strokeWidth = r * 0.24f
                             }
                         }
-                        c.drawLine(px, py, qx, qy, line)
+                        if (on) c.drawLine(px, py, qx, qy, line)
                     }
                     px = qx; py = qy
                 }
@@ -5373,16 +5375,17 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         drawFist(c, sx[n - 1], sy[n - 1], fdeg)
     }
 
-    /** Gambar satu kepulan asap lembut (inti putih + kabut kebiruan); [al] boleh > 1 untuk kabut yang lebih pekat. */
+    /**
+     * Satu kepulan asap bergaya anime (cel shading): empat pita warna datar bertepi tegas, tersusun dari lingkaran
+     * bergeser ke arah cahaya (bayangan -> dasar -> terang -> kilau). [al] 0..1 mengatur UKURAN (hilang dengan mengecil).
+     */
     private fun drawPuff(c: Canvas, x: Float, y: Float, r: Float, al: Float) {
-        c.save()
-        c.translate(x, y)
-        c.save(); c.scale(r * 1.5f, r * 1.5f)
-        smokeHaze.alpha = (255f * min(1f, 0.34f * al)).toInt(); c.drawCircle(0f, 0f, 1f, smokeHaze)
-        c.restore()
-        c.scale(r, r)
-        smokeCore.alpha = (255f * min(1f, 0.62f * al)).toInt(); c.drawCircle(0f, 0f, 1f, smokeCore)
-        c.restore()
+        val rr = r * al.coerceIn(0f, 1f).pow(0.6f)
+        if (rr < 0.6f * d) return
+        fill.color = smokeSh; c.drawCircle(x, y, rr, fill)
+        fill.color = smokeBase; c.drawCircle(x + lightX * 0.16f * rr, y + lightY * 0.16f * rr, rr * 0.84f, fill)
+        fill.color = smokeLit; c.drawCircle(x + lightX * 0.30f * rr, y + lightY * 0.30f * rr, rr * 0.55f, fill)
+        fill.color = smokeHi; c.drawCircle(x + lightX * 0.42f * rr, y + lightY * 0.42f * rr, rr * 0.20f, fill)
     }
 
     // awan kabut tempat lengan keluar: posisi tetap (diacak sekali), bergerak pelan seperti berputar
@@ -5420,7 +5423,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         } else {
             for (k in 0 until nFront) {
                 val t = now * 0.0021f + cfp[k]
-                drawPuff(c, x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d, cfr[k] * d, 0.95f * a)
+                drawPuff(c, x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d, cfr[k] * d, 0.40f * a)
             }
         }
     }
@@ -5453,8 +5456,8 @@ class GomuPythonTrail(d: Float) : Trail(d) {
                 val off = side * (if (pass == 0) -0.50f else 0.55f) * r
                 val qx = sx[i] + tx[i] * off; val qy = sy[i] + ty[i] * off
                 if (i > 0) {
-                    if (pass == 0) { line.color = withAlpha(fleshShade, 0.85f); line.strokeWidth = r * 0.8f }
-                    else { line.color = withAlpha(fleshHi, 0.9f); line.strokeWidth = r * 0.32f }
+                    if (pass == 0) { line.color = fleshShade; line.strokeWidth = r * 0.8f }
+                    else { line.color = fleshHi; line.strokeWidth = r * 0.32f }
                     c.drawLine(px, py, qx, qy, line)
                 }
                 px = qx; py = qy
@@ -5485,32 +5488,58 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     /** Jari-jari lengan di titik ke-[i]; sedikit bergelombang seperti karet yang bergetar. */
     private fun armR(r0: Float, i: Int, now: Long): Float = r0 * (1f + 0.07f * sin(i * 0.55f - now * 0.012f))
 
+    /**
+     * Satu bagian kepalan dengan cel shading: dasar hitam (bayangan), marun bergeser ke arah cahaya (menyisakan bulan sabit
+     * bayangan di sisi jauh), pita marun terang yang lebih kecil, lalu garis tepi. Semua datar dan bertepi tegas.
+     * ([llx],[lly]) = arah cahaya dalam kerangka kepalan.
+     */
+    private fun celRRect(c: Canvas, l: Float, t: Float, r: Float, b: Float, rd: Float, llx: Float, lly: Float) {
+        rect.set(l, t, r, b)
+        path.reset(); path.addRoundRect(rect, rd, rd, Path.Direction.CW)
+        val m = min(r - l, b - t)
+        c.save()
+        c.clipPath(path)
+        fill.color = skinShade; c.drawRect(rect, fill)
+        c.save(); c.translate(llx * 0.22f * m, lly * 0.22f * m)
+        fill.color = skin; c.drawRoundRect(rect, rd, rd, fill)
+        c.restore()
+        val ins = 0.2f * m
+        rect2.set(l + ins, t + ins, r - ins, b - ins)
+        c.save(); c.translate(llx * 0.30f * m, lly * 0.30f * m)
+        fill.color = skinHi; c.drawRoundRect(rect2, rd * 0.7f, rd * 0.7f, fill)
+        c.restore()
+        c.restore()
+        line.color = outline
+        c.drawRoundRect(rect, rd, rd, line)
+    }
+
     private fun drawFist(c: Canvas, x: Float, y: Float, deg: Float) {
+        // arah cahaya global diputar balik ke kerangka kepalan supaya bayangannya konsisten dengan lengan
+        val rdg = Math.toRadians(deg.toDouble()).toFloat()
+        val cs = kotlin.math.cos(rdg)
+        val sn = sin(rdg)
+        val llx = lightX * cs + lightY * sn
+        val lly = -lightX * sn + lightY * cs
         c.save()
         c.translate(x, y); c.rotate(deg); c.scale(d * 1.25f, d * 1.25f)     // kepalan sedikit lebih besar dari lengan
-        line.strokeWidth = 1.3f; line.color = outline
-        // punggung tangan
-        rect.set(-1.5f, -8.2f, 12.5f, 8.2f)
-        fill.color = skin; c.drawRoundRect(rect, 4.5f, 4.5f, fill)
-        c.drawRoundRect(rect, 4.5f, 4.5f, line)
-        // empat jari yang menggenggam (buku jari di depan)
+        line.strokeWidth = 1.3f
+        // punggung tangan, empat jari yang menggenggam, ibu jari melintang di sisi bawah
+        celRRect(c, -1.5f, -8.2f, 12.5f, 8.2f, 4.5f, llx, lly)
         for (k in 0..3) {
             val cy = -6.0f + k * 4.0f
-            rect.set(7.5f, cy - 2.2f, 15.5f, cy + 2.2f)
-            fill.color = skin; c.drawRoundRect(rect, 2.2f, 2.2f, fill)
-            c.drawRoundRect(rect, 2.2f, 2.2f, line)
-            rect.set(11f, cy - 1.7f, 14.2f, cy - 0.4f)                    // kilau di buku jari
-            fill.color = withAlpha(Color.WHITE, 0.88f); c.drawOval(rect, fill)
+            celRRect(c, 7.5f, cy - 2.2f, 15.5f, cy + 2.2f, 2.2f, llx, lly)
         }
-        // ibu jari melintang di sisi bawah
-        rect.set(2.5f, 4.6f, 12.0f, 9.4f)
-        fill.color = skin; c.drawRoundRect(rect, 2.4f, 2.4f, fill)
-        c.drawRoundRect(rect, 2.4f, 2.4f, line)
-        // kilau putih, pantulan merah, dan bayangan
-        rect.set(5.2f, 5.6f, 9.6f, 6.9f); fill.color = withAlpha(Color.WHITE, 0.8f); c.drawOval(rect, fill)
-        rect.set(0.2f, -6.9f, 5.6f, -3.3f); fill.color = withAlpha(Color.WHITE, 0.5f); c.drawOval(rect, fill)
-        fill.color = withAlpha(skinHi, 0.45f); c.drawCircle(1.5f, 3.2f, 3.2f, fill)
-        fill.color = withAlpha(skinShade, 0.5f); c.drawCircle(6f, 0.5f, 2.4f, fill)
+        celRRect(c, 2.5f, 4.6f, 12.0f, 9.4f, 2.4f, llx, lly)
+        // kilau putih tegas: buku jari, punggung tangan (di sisi yang menghadap cahaya), ibu jari
+        fill.color = Color.WHITE
+        for (k in 0..3) {
+            val cy = -6.0f + k * 4.0f
+            rect.set(11f, cy - 1.7f, 14.2f, cy - 0.4f); c.drawOval(rect, fill)
+        }
+        val bx = 5.5f + llx * 5.0f
+        val by = lly * 5.0f
+        rect.set(bx - 2.7f, by - 1.8f, bx + 2.7f, by + 1.8f); c.drawOval(rect, fill)
+        rect.set(5.2f, 5.6f, 9.6f, 6.9f); c.drawOval(rect, fill)
         c.restore()
     }
 }
