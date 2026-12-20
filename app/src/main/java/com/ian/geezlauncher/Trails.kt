@@ -1,6 +1,7 @@
 package com.ian.geezlauncher
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
@@ -5786,14 +5787,14 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 // ───────────────────────── 49. Yu-Gi-Oh! Card Trail ─────────────────────────
 
 /**
- * Yu-Gi-Oh! Card Trail: kartu keluar satu per satu di sepanjang goresan jari (jarak antar kartu diacak).
+ * Yu-Gi-Oh! Card Trail: kartu keluar satu per satu di sepanjang goresan jari (berjarak lebar, tidak berdempetan).
  * Tiap kartu muncul dengan kilau kecil, melayang pelan, berputar di bidang layar, dan terbalik (flip) seperti
- * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Laju flip berayun sendiri-sendiri sehingga arah dan
- * tempo tiap kartu berbeda. Setelah beberapa detik kartu mengecil sambil memudar dan menghilang.
+ * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Setelah beberapa detik kartu PECAH seperti kaca:
+ * gambar kartu terpotong jadi ±234 serpihan segitiga yang terlempar dari titik benturan (yang dekat melesat
+ * lebih jauh), berputar, jatuh karena gravitasi, lalu mengecil dan lenyap satu per satu.
  *
- * Sisi belakang: gambar punggung kartu ([YugiohAssets.back]); sisi depan: gambar kartu acak dari database
- * ([YugiohAssets.takeFace]). Selama gambar belum siap (mis. sedang mengunduh atau tanpa internet) kartu memakai
- * bingkai bawaan hasil gambar kode, lalu otomatis berganti begitu gambar tersedia.
+ * Sisi belakang: [YugiohAssets.back]; sisi depan: [YugiohAssets.takeFace]. Selama gambar belum siap kartu memakai
+ * bingkai polos gambar kode.
  */
 class YugiohTrail(d: Float) : Trail(d) {
     override val fadeMs = 300L
@@ -5819,9 +5820,27 @@ class YugiohTrail(d: Float) : Trail(d) {
         var age = 0f
     }
 
+    /** Kumpulan serpihan kaca dari satu kartu. Semua serpihan digambar sekaligus lewat satu drawVertices. */
+    private class Shatter(val n: Int, val bmp: Bitmap?, solid: Int) {
+        val cx = FloatArray(n); val cy = FloatArray(n)          // pusat serpihan (layar)
+        val vx = FloatArray(n); val vy = FloatArray(n)
+        val ang = FloatArray(n); val om = FloatArray(n)
+        val life = FloatArray(n)
+        val rel = FloatArray(n * 6)                             // 3 titik sudut relatif ke pusat
+        val tex = FloatArray(n * 6)                             // koordinat tekstur (piksel bitmap)
+        val out = FloatArray(n * 6)                             // titik sudut hasil per frame
+        var age = 0f
+        var maxLife = 0f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            isFilterBitmap = true
+            if (bmp != null) shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) else color = solid
+        }
+    }
+
     private val cards = ArrayList<Card>()
     private val sparks = ArrayList<Spark>()
-    private val maxCards = 14
+    private val shatters = ArrayList<Shatter>()
+    private val maxCards = 10
 
     private var lastX = 0f
     private var lastY = 0f
@@ -5832,7 +5851,10 @@ class YugiohTrail(d: Float) : Trail(d) {
 
     private val cam = Camera()
     private val m3 = Matrix()
+    private val mat = Matrix()
+    private val tmp = FloatArray(2)
     private val dst = RectF()
+    private val rect2 = RectF()
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -5844,7 +5866,7 @@ class YugiohTrail(d: Float) : Trail(d) {
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) {
             lastX = x; lastY = y; acc = 0f
-            gap = (38f + rnd() * 30f) * d
+            gap = (80f + rnd() * 50f) * d
             dirX = 0f; dirY = -1f
             spawn(x, y)
             return
@@ -5862,7 +5884,7 @@ class YugiohTrail(d: Float) : Trail(d) {
         acc += s
         if (acc >= gap) {
             acc = 0f
-            gap = (44f + rnd() * 46f) * d
+            gap = (95f + rnd() * 60f) * d
             spawn(x, y)
         }
     }
@@ -5871,11 +5893,11 @@ class YugiohTrail(d: Float) : Trail(d) {
 
     private fun spawn(x: Float, y: Float) {
         if (cards.size >= maxCards) return
-        val off = (rnd() * 2f - 1f) * 14f * d
+        val off = (rnd() * 2f - 1f) * 20f * d
         val px = x - dirY * off
         val py = y + dirX * off
         val ang = rnd() * 6.2831855f
-        val sp = (6f + rnd() * 16f) * d
+        val sp = (4f + rnd() * 8f) * d
         val w = (40f + rnd() * 20f) * d
         val k = Card(
             px, py, cos(ang) * sp, sin(ang) * sp,
@@ -5887,14 +5909,20 @@ class YugiohTrail(d: Float) : Trail(d) {
         )
         k.face = YugiohAssets.takeFace()
         cards.add(k)
-        for (i in 0 until 7) {
+        burst(px, py, 7, 14f, 40f, 1.6f, 2.2f)
+    }
+
+    private fun burst(x: Float, y: Float, n: Int, v0: Float, vr: Float, s0: Float, sr: Float) {
+        for (i in 0 until n) {
             val a = rnd() * 6.2831855f
-            val v = (14f + rnd() * 40f) * d
-            sparks.add(Spark(px, py, cos(a) * v, sin(a) * v, 0.5f + rnd() * 0.5f, (1.6f + rnd() * 2.2f) * d, sparkCols[Random.nextInt(sparkCols.size)]))
+            val v = (v0 + rnd() * vr) * d
+            sparks.add(Spark(x, y, cos(a) * v, sin(a) * v, 0.5f + rnd() * 0.5f, (s0 + rnd() * sr) * d, sparkCols[Random.nextInt(sparkCols.size)]))
         }
     }
 
-    override fun hasLive(): Boolean = cards.isNotEmpty() || sparks.isNotEmpty()
+    override fun hasLive(): Boolean = cards.isNotEmpty() || sparks.isNotEmpty() || shatters.isNotEmpty()
+
+    private fun flipOf(k: Card): Float = k.flip0 + k.flipV * k.age + k.wob * sin(k.wobF * k.age)
 
     override fun render(c: Canvas, now: Long, dt: Long) {
         val ds = dt / 1000f
@@ -5902,10 +5930,23 @@ class YugiohTrail(d: Float) : Trail(d) {
         while (i < cards.size) {
             val k = cards[i]
             k.age += ds
-            if (k.age >= k.life) { cards.removeAt(i); continue }
+            // pecah saat umurnya habis, tapi tunggu sampai kartu cukup menghadap layar (bukan tepat menyamping)
+            if (k.age >= k.life && (abs(cos(flipOf(k))) >= 0.45f || k.age > k.life + 1.5f)) {
+                shatter(k)
+                cards.removeAt(i)
+                continue
+            }
             k.x += k.vx * ds
             k.y += k.vy * ds
             drawCard(c, k)
+            i++
+        }
+        i = 0
+        while (i < shatters.size) {
+            val sh = shatters[i]
+            sh.age += ds
+            if (sh.age >= sh.maxLife) { shatters.removeAt(i); continue }
+            drawShatter(c, sh, ds)
             i++
         }
         i = 0
@@ -5927,17 +5968,25 @@ class YugiohTrail(d: Float) : Trail(d) {
         }
     }
 
+    /** Matriks 3D (flip + miring) kartu pada sudut flip [th] ke [m3]. */
+    private fun build3d(k: Card, th: Float) {
+        cam.save()
+        cam.setLocation(0f, 0f, -(k.h * 3.4f) / 72f)
+        cam.rotateX(k.tiltAmp * sin(k.tiltF * k.age))
+        cam.rotateY(th * 57.29578f)
+        cam.getMatrix(m3)
+        cam.restore()
+    }
+
     private fun drawCard(c: Canvas, k: Card) {
-        // muncul: membesar cepat dengan sedikit melampaui; hilang: mengecil sambil memudar
+        // muncul: membesar cepat dengan sedikit melampaui
         val inT = (k.age / 0.35f).coerceIn(0f, 1f)
-        val outT = ((k.life - k.age) / 0.7f).coerceIn(0f, 1f)
         val back = 1.70158f
-        val pop = 1f + (back + 1f) * (inT - 1f).pow(3) + back * (inT - 1f).pow(2)
-        val sc = pop * (0.7f + 0.3f * outT)
-        val a = min(inT * 1.4f, 1f) * outT
+        val sc = 1f + (back + 1f) * (inT - 1f).pow(3) + back * (inT - 1f).pow(2)
+        val a = min(inT * 1.4f, 1f)
         if (a <= 0.01f) return
 
-        val th = k.flip0 + k.flipV * k.age + k.wob * sin(k.wobF * k.age)
+        val th = flipOf(k)
         val cs = cos(th)
         val front = cs > 0f
         if (front && k.face == null) k.face = YugiohAssets.takeFace()
@@ -5950,13 +5999,7 @@ class YugiohTrail(d: Float) : Trail(d) {
         c.drawCircle(k.x, k.y, k.h * 0.82f * sc, glow)
         if (ac < 0.03f) return   // tepat menyamping: kartu setipis kertas
 
-        cam.save()
-        cam.setLocation(0f, 0f, -(k.h * 3.4f) / 72f)
-        cam.rotateX(k.tiltAmp * sin(k.tiltF * k.age))
-        cam.rotateY(th * 57.29578f)
-        cam.getMatrix(m3)
-        cam.restore()
-
+        build3d(k, th)
         c.save()
         c.translate(k.x, k.y)
         c.rotate(k.rot0 + k.rotV * k.age)
@@ -5978,6 +6021,126 @@ class YugiohTrail(d: Float) : Trail(d) {
         c.restore()
     }
 
+    // ───── pecah seperti kaca ─────
+
+    /**
+     * Pecahkan kartu [k] pada keadaannya sekarang. Kartu dipotong jadi kisi 9x13 sel dengan titik sudut digoyang
+     * acak, tiap sel dibelah dua jadi segitiga (234 serpihan). Posisi awal tiap serpihan dihitung dengan matriks
+     * yang sama seperti saat kartu digambar, jadi pecahnya mulus dari tampilan kartu (termasuk miring/3D).
+     */
+    private fun shatter(k: Card) {
+        if (shatters.size >= 5) return
+        val th = flipOf(k)
+        val front = cos(th) > 0f
+        val bmp = if (front) k.face else YugiohAssets.back
+        val cols = 9
+        val rows = 13
+        val gx = FloatArray((cols + 1) * (rows + 1))
+        val gy = FloatArray((cols + 1) * (rows + 1))
+        val cw = k.w / cols
+        val ch = k.h / rows
+        for (j in 0..rows) for (i in 0..cols) {
+            var x = -k.w / 2f + i * cw
+            var y = -k.h / 2f + j * ch
+            if (i in 1 until cols) x += (rnd() - 0.5f) * cw * 0.75f
+            if (j in 1 until rows) y += (rnd() - 0.5f) * ch * 0.75f
+            gx[j * (cols + 1) + i] = x
+            gy[j * (cols + 1) + i] = y
+        }
+
+        // logis -> layar (kartu tampak belakang dicerminkan dulu, sama seperti saat digambar)
+        build3d(k, th)
+        mat.set(m3)
+        mat.postRotate(k.rot0 + k.rotV * k.age)
+        mat.postTranslate(k.x, k.y)
+        val mir = if (front) 1f else -1f
+
+        val sh = Shatter(cols * rows * 2, bmp, if (front) 0xFFC9A66B.toInt() else 0xFF8E3B22.toInt())
+        // titik benturan acak di tengah kartu
+        tmp[0] = (rnd() - 0.5f) * k.w * 0.6f * mir; tmp[1] = (rnd() - 0.5f) * k.h * 0.6f
+        mat.mapPoints(tmp)
+        val ix = tmp[0]
+        val iy = tmp[1]
+        val bw = bmp?.width?.toFloat() ?: 0f
+        val bh = bmp?.height?.toFloat() ?: 0f
+
+        val px = FloatArray(3)
+        val py = FloatArray(3)
+        var q = 0
+        for (j in 0 until rows) for (i in 0 until cols) {
+            val a = j * (cols + 1) + i
+            val b = a + 1
+            val c2 = a + cols + 1
+            val d2 = c2 + 1
+            val diag = Random.nextBoolean()
+            for (t in 0..1) {
+                val i0: Int; val i1: Int; val i2: Int
+                if (diag) { if (t == 0) { i0 = a; i1 = b; i2 = d2 } else { i0 = a; i1 = d2; i2 = c2 } }
+                else { if (t == 0) { i0 = a; i1 = b; i2 = c2 } else { i0 = b; i1 = d2; i2 = c2 } }
+                val ids = intArrayOf(i0, i1, i2)
+                var mx = 0f
+                var my = 0f
+                for (v in 0..2) {
+                    val lx = gx[ids[v]]
+                    val ly = gy[ids[v]]
+                    sh.tex[q * 6 + v * 2] = (lx + k.w / 2f) / k.w * bw
+                    sh.tex[q * 6 + v * 2 + 1] = (ly + k.h / 2f) / k.h * bh
+                    tmp[0] = lx * mir; tmp[1] = ly
+                    mat.mapPoints(tmp)
+                    px[v] = tmp[0]; py[v] = tmp[1]
+                    mx += tmp[0] / 3f; my += tmp[1] / 3f
+                }
+                for (v in 0..2) { sh.rel[q * 6 + v * 2] = px[v] - mx; sh.rel[q * 6 + v * 2 + 1] = py[v] - my }
+                sh.cx[q] = mx; sh.cy[q] = my
+                val dx = mx - ix
+                val dy = my - iy
+                val dist = hypot(dx, dy)
+                val ux = if (dist > 0.001f) dx / dist else cos(rnd() * 6.2831855f)
+                val uy = if (dist > 0.001f) dy / dist else sin(rnd() * 6.2831855f)
+                val near = (1f - dist / (k.h * 1.1f) * 0.55f).coerceIn(0.3f, 1f)   // dekat benturan melesat lebih jauh
+                val sp = (50f + rnd() * 220f) * d * near
+                sh.vx[q] = ux * sp + (rnd() - 0.5f) * 30f * d
+                sh.vy[q] = uy * sp - rnd() * 60f * d
+                sh.om[q] = (rnd() * 2f - 1f) * 10f
+                sh.life[q] = 0.8f + rnd() * 0.8f
+                if (sh.life[q] > sh.maxLife) sh.maxLife = sh.life[q]
+                q++
+            }
+        }
+        shatters.add(sh)
+        burst(ix, iy, 14, 40f, 110f, 2f, 2.6f)
+    }
+
+    private fun drawShatter(c: Canvas, sh: Shatter, ds: Float) {
+        val g = 520f * d
+        val drag = (1f - 1.2f * ds).coerceAtLeast(0f)
+        for (q in 0 until sh.n) {
+            val o = q * 6
+            val life = sh.life[q]
+            if (sh.age >= life) {
+                for (v in 0 until 6) sh.out[o + v] = 0f     // segitiga kosong
+                continue
+            }
+            sh.vx[q] *= drag
+            sh.vy[q] += g * ds
+            sh.cx[q] += sh.vx[q] * ds
+            sh.cy[q] += sh.vy[q] * ds
+            sh.ang[q] += sh.om[q] * ds
+            val p = 1f - sh.age / life
+            val s = p.pow(0.6f)                              // mengecil sampai lenyap
+            val ca = cos(sh.ang[q]) * s
+            val sa = sin(sh.ang[q]) * s
+            for (v in 0..2) {
+                val rx = sh.rel[o + v * 2]
+                val ry = sh.rel[o + v * 2 + 1]
+                sh.out[o + v * 2] = sh.cx[q] + rx * ca - ry * sa
+                sh.out[o + v * 2 + 1] = sh.cy[q] + rx * sa + ry * ca
+            }
+        }
+        c.drawVertices(Canvas.VertexMode.TRIANGLES, sh.n * 6, sh.out, 0,
+            if (sh.bmp != null) sh.tex else null, 0, null, 0, null, 0, 0, sh.paint)
+    }
+
     /** Kartu polos saat gambar belum tersedia. */
     private fun drawPlaceholder(c: Canvas, front: Boolean, a: Float) {
         val w = dst.width()
@@ -5997,6 +6160,4 @@ class YugiohTrail(d: Float) : Trail(d) {
             c.drawCircle(dst.centerX(), dst.centerY(), w * 0.2f, fill)
         }
     }
-
-    private val rect2 = RectF()
 }
