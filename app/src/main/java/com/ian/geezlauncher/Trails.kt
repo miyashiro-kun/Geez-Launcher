@@ -4865,7 +4865,7 @@ class JellyfishTrail(d: Float) : Trail(d) {
  *
  * Seluruh asap, lengan, dan kepalan memakai CEL SHADING ala anime (setara Blender: Diffuse BSDF -> Shader to RGB ->
  * Color Ramp konstan): pita warna datar bertepi tegas menurut arah cahaya kiri-atas; lengan dan kepalan
- * hitam -> marun -> marun terang -> putih, asap berupa awan bebas/abstrak beranimasi (kontur bergerigi, lidah berujung kait, garis bayangan lavender; bukan bola). Hanya ada angin sabit dan awan di pangkal lengan
+ * hitam -> marun -> marun terang -> putih, asap berupa awan bebas/abstrak beranimasi (kontur bergerigi seperti awan kartun, garis bayangan lavender; bukan bola, bukan tentakel). Hanya ada angin sabit dan awan di pangkal lengan
  * (tetesan yang ekornya bergoyang menjauhi gesture); tidak ada asap di sepanjang lengan.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
@@ -5462,7 +5462,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     // Bukan bola/elips: kontur dibangun dari busur gembung yang bertemu di sudut tajam (cusp) seperti awan kartun, ditambah
     // gelembung-gelembung yang berputar mengitari, lidah asap melengkung berujung kait, dan garis bayangan lavender di
     // dalamnya. Semua parameternya digerakkan waktu, sehingga bentuknya terus berubah (tidak pernah sama dua kali).
-    private val bodyP = Array(8) { Path() }
+    private val bodyP = Array(10) { Path() }
     private val wispP = Array(6) { Path() }
     private val slivP = Array(4) { Path() }
     private var bodyN = 0
@@ -5550,7 +5550,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 
     /**
      * Susun satu awan bebas di ([cx],[cy]) berjari-jari [r]: badan utama + 3 gelembung yang berputar + satelit kecil +
-     * [wispLen] x 3 lidah asap ke arah ([bx],[by]) + 2 garis bayangan di dalam. [wispLen] = 0: tanpa lidah/satelit.
+     * rantai 4 gumpalan kecil ke arah ([bx],[by]) (skala [wispLen]) + 2 garis bayangan di dalam. [wispLen] = 0: tanpa jejak.
      */
     private fun buildCloud(cx: Float, cy: Float, r: Float, t: Float, seed: Float, bx: Float, by: Float, wispLen: Float) {
         scallop(cx, cy, r, 9, seed + t * 0.35f, t, seed, 0.7f)
@@ -5565,25 +5565,23 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             sliver(cx, cy, r * (0.50f + 0.12f * k), 0.9f + k * 0.8f + 0.3f * sin(t * 0.8f + k * 2f), 1.1f - 0.25f * k, 0.07f * r)
         }
         if (wispLen > 0f) {
+            // jejak asap di belakang (menjauhi gesture): rantai gumpalan bergerigi yang makin kecil dan menyatu dengan badan,
+            // bergoyang pelan dan berdenyut. Tanpa lidah/kait, supaya tetap terbaca sebagai asap, bukan tentakel.
             val px = -by
             val py = bx
-            // satelit kecil yang lepas dan bergoyang di belakang
-            val sw = sin(t * 1.1f)
-            scallop(cx + bx * r * (1.9f + 0.3f * sw) + px * r * 0.5f * sin(t * 0.9f), cy + by * r * (1.9f + 0.3f * sw) + py * r * 0.5f * sin(t * 0.9f),
-                r * 0.22f, 5, seed + t, t, seed + 5f, 0.6f)
-            for (w in 0..2) {
-                val sp = (w - 1) * 0.5f
-                val cs = kotlin.math.cos(sp)
-                val sn = sin(sp)
-                val dx = bx * cs - by * sn
-                val dy = bx * sn + by * cs
-                val len = r * wispLen * (1.5f + 0.4f * w) * (0.8f + 0.25f * sin(t * 2.1f + w * 1.9f))
-                wisp(cx + dx * r * 0.6f, cy + dy * r * 0.6f, dx, dy, len, r * 0.32f, t, seed + w * 2f, if (w == 1) 1f else -1f)
+            val n = 4
+            for (k in 1..n) {
+                val kf = k.toFloat()
+                val sway = sin(t * 1.5f - kf * 0.9f + seed) * r * 0.30f * (kf / n)
+                val dist = r * (0.85f + 0.55f * kf) * wispLen * (0.95f + 0.05f * sin(t * 1.2f + kf))
+                val rk = r * (0.60f - 0.09f * kf) * (0.92f + 0.10f * sin(t * 2f + kf * 1.7f))
+                scallop(cx + bx * dist + px * sway, cy + by * dist + py * sway, rk, 7 - k / 2,
+                    seed + kf + t * 0.6f, t, seed + kf * 2.3f, 0.7f)
             }
         }
     }
 
-    /** Sabit angin: sisi luar (cembung, menghadap belakang) bergerigi, sisi dalam halus, ujung runcing dengan lidah melengkung. */
+    /** Sabit angin: sisi luar (cembung, menghadap belakang) bergerigi, sisi dalam halus, kedua ujung runcing. */
     private fun buildCrescent(n: Int, fx: Float, fy: Float, t: Float) {
         if (bodyN >= bodyP.size || n < 3) return
         // normal sisi luar; arah dipilih sekali dari titik tengah supaya konsisten sampai ke ujung
@@ -5612,16 +5610,6 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         for (k in n - 1 downTo 1) p.quadTo(ixA[k], iyA[k], (ixA[k] + ixA[k - 1]) * 0.5f, (iyA[k] + iyA[k - 1]) * 0.5f)
         p.lineTo(ixA[0], iyA[0])
         p.close()
-        // lidah di kedua ujung, melengkung ke belakang
-        val fac = (cwr[n / 2] / (11f * d)).coerceIn(0f, 1.2f)
-        for (e in 0..1) {
-            val k = if (e == 0) 0 else n - 1
-            val rot = (e * 2 - 1) * 0.45f
-            val cs = kotlin.math.cos(rot); val sn = sin(rot)
-            val dx = -fx * cs + fy * sn
-            val dy = -fx * sn - fy * cs
-            wisp(cwx[k], cwy[k], dx, dy, 26f * d * fac * (0.7f + 0.3f * sin(t * 5f + e * 2f)), cwr[k] * 1.6f + 1.2f * d * fac, t, e * 3f, if (e == 0) 1f else -1f)
-        }
     }
 
     /**
@@ -5649,7 +5637,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 
     /**
      * Awan kabut di titik awal. [front] = false: lapisan di BAWAH lengan; true: lapisan di ATAS lengan yang menutupi ujung
-     * (pangkal) lengan. Lapisan bawah punya lidah asap yang bergoyang menjauhi gesture (berlawanan arah lengan).
+     * (pangkal) lengan. Lapisan bawah punya jejak gumpalan yang bergoyang menjauhi gesture (berlawanan arah lengan).
      */
     private fun drawCloud(c: Canvas, x0: Float, y0: Float, deg: Float, now: Long, a: Float, front: Boolean) {
         val rad = Math.toRadians(deg.toDouble())
@@ -5661,7 +5649,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             val cy = y0 - fy * 5f * d
             val sz = (1.6f * a).coerceIn(0f, 1f).pow(0.6f)
             val r = 20f * d * backScale * sz
-            buildCloud(cx, cy, r, t, 1.3f, -fx, -fy, 1.6f)
+            buildCloud(cx, cy, r, t, 1.3f, -fx, -fy, 1f)
             flushCloud(c, cx, cy, r, 0.9f, 0.14f)
         } else {
             val sz = (1.3f * a).coerceIn(0f, 1f).pow(0.6f)
