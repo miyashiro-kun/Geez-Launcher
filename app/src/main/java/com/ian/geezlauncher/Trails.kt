@@ -4859,9 +4859,9 @@ class JellyfishTrail(d: Float) : Trail(d) {
  * Awal lengan (sekitar 2%) berwarna kulit, perbatasannya berupa lidah api hitam, dan sisanya lengan haki hitam-merah
  * mengilap (garis tepi hitam, pantulan merah, kilau putih terputus-putus). Di pangkal ada awan asap tebal dan
  * selubung asap bergerigi di kedua sisi lengan (lebar di pangkal, menyempit ke kepalan) yang mengalir ke arah
- * berlawanan gesture seperti api berkobar tapi asap. Di ujung ada kepalan dengan petir haki hitam-merah.
- * Saat jari dilepas muncul hantaman gaya manga (ledakan bergerigi, garis kecepatan, titik halftone, serpihan
- * bersudut tajam, plus semburan petir), lalu lengan menyentak balik.
+ * berlawanan gesture seperti api berkobar tapi asap. Di ujung ada kepalan.
+ * Petir merah (tebal di tengah, runcing di ujung) menyambar di sekitar kepalan, dan petir hitam-marun keluar dari
+ * sekitar lengan. Saat jari dilepas, beberapa petir merah menyambar lalu lengan menyentak balik.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
@@ -4874,31 +4874,8 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var lastX = 0f
     private var lastY = 0f
     private var puffDist = 0f
-    private var burstX = 0f
-    private var burstY = 0f
-    private var burstBorn = -1L
     private var burstDone = true
-    private val burstMs = 560L
     private val tauF = 6.2831855f
-
-    // bentuk hantaman manga (diacak sekali tiap hantaman supaya stabil antar frame)
-    private val spikes = 22
-    private val spikeJ = FloatArray(spikes * 2)
-    private val spikeA = FloatArray(spikes * 2)
-    private val nShard = 16
-    private val shAng = FloatArray(nShard)
-    private val shSpd = FloatArray(nShard)
-    private val shSize = FloatArray(nShard)
-    private val shSpin = FloatArray(nShard)
-    private val nLine = 18
-    private val lnAng = FloatArray(nLine)
-    private val lnLen = FloatArray(nLine)
-
-    private fun initBurst() {
-        for (k in 0 until spikes * 2) { spikeJ[k] = 0.72f + rnd() * 0.5f; spikeA[k] = (rnd() - 0.5f) * 0.12f }
-        for (k in 0 until nShard) { shAng[k] = rnd() * tauF; shSpd[k] = 0.6f + rnd() * 0.9f; shSize[k] = 2.8f + rnd() * 4.5f; shSpin[k] = (rnd() - 0.5f) * 11f }
-        for (k in 0 until nLine) { lnAng[k] = k * tauF / nLine + (rnd() - 0.5f) * 0.2f; lnLen[k] = 0.6f + rnd() * 0.9f }
-    }
 
     private val maxN = 1500
     private val sx = FloatArray(maxN)
@@ -4936,16 +4913,17 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private val edge = Path()
 
     // petir haki hitam-merah di kepalan
-    private class Bolt(val px: FloatArray, val py: FloatArray, val life: Float, val w: Float) { var age = 0f }
+    private class Bolt(val px: FloatArray, val py: FloatArray, val life: Float, val w: Float, val dark: Boolean) { var age = 0f }
     private val bolts = ArrayList<Bolt>()
     private var boltAcc = 0f
+    private var armBoltAcc = 0f
     private var hasFist = false
     private var fistX = 0f
     private var fistY = 0f
     private var fistDeg = 0f
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first) { lastX = x; lastY = y; puffDist = 0f; burstDone = false; burstBorn = -1L; return }
+        if (first) { lastX = x; lastY = y; puffDist = 0f; burstDone = false; return }
         puffDist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
         if (puffDist >= 20f * d) { puffDist = 0f; spawnPuff(x, y, 1f) }
     }
@@ -4965,10 +4943,10 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         puffs.add(Puff(x, y, bx * sp - by * sd, by * sp + bx * sd, 600f + rnd() * 600f, size))
     }
 
-    /** Satu petir bergerigi (7 ruas) dari ([x],[y]) ke arah [ang]; kadang bercabang. */
-    private fun spawnBolt(x: Float, y: Float, ang: Float, len: Float, w: Float, fork: Boolean) {
-        if (bolts.size >= 44) return
-        val segs = 7
+    /** Satu petir bergerigi dari ([x],[y]) ke arah [ang]: tebal di tengah, runcing di kedua ujung. [dark] = petir hitam-marun berpinggir merah. */
+    private fun spawnBolt(x: Float, y: Float, ang: Float, len: Float, w: Float, fork: Boolean, dark: Boolean = false, life: Float = 0f) {
+        if (bolts.size >= 70) return
+        val segs = max(7, min(16, (len / (5f * d)).toInt()))
         val px = FloatArray(segs + 1); val py = FloatArray(segs + 1)
         px[0] = x; py[0] = y
         var a = ang
@@ -4979,8 +4957,29 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             px[k] = px[k - 1] + kotlin.math.cos(a) * sl - sin(a) * j
             py[k] = py[k - 1] + sin(a) * sl + kotlin.math.cos(a) * j
         }
-        bolts.add(Bolt(px, py, 120f + rnd() * 140f, w))
-        if (fork && rnd() < 0.5f) spawnBolt(px[3], py[3], ang + (if (rnd() < 0.5f) 0.9f else -0.9f), len * 0.5f, w * 0.7f, false)
+        bolts.add(Bolt(px, py, if (life > 0f) life else 120f + rnd() * 140f, w, dark))
+        if (fork && rnd() < 0.5f) spawnBolt(px[segs / 2], py[segs / 2], ang + (if (rnd() < 0.5f) 0.9f else -0.9f), len * 0.5f, w * 0.7f, false, dark, life)
+    }
+
+    /** Bangun poligon petir meruncing (setengah lebar maksimum [half] di tengah). */
+    private fun boltPath(b: Bolt, half: Float) {
+        val n = b.px.size
+        path.reset()
+        for (side in 0..1) {
+            val sg = if (side == 0) 1f else -1f
+            for (q in 0 until n) {
+                val k = if (side == 0) q else n - 1 - q
+                val a0 = max(0, k - 1); val b0 = min(n - 1, k + 1)
+                var dx = b.px[b0] - b.px[a0]; var dy = b.py[b0] - b.py[a0]
+                val l = hypot(dx, dy)
+                if (l > 0f) { dx /= l; dy /= l }
+                val wk = half * sin(Math.PI.toFloat() * k / (n - 1))
+                val x = b.px[k] - dy * wk * sg
+                val y = b.py[k] + dx * wk * sg
+                if (side == 0 && q == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+        }
+        path.close()
     }
 
     private fun drawBolts(c: Canvas, dt: Long) {
@@ -4990,16 +4989,21 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             b.age += dt
             if (b.age >= b.life) { bolts.removeAt(m); m--; continue }
             val al = 1f - b.age / b.life
-            path.reset(); path.moveTo(b.px[0], b.py[0])
-            for (k in 1 until b.px.size) path.lineTo(b.px[k], b.py[k])
-            line.color = withAlpha(0xFFFF2A44.toInt(), 0.30f * al); line.strokeWidth = 6.5f * d * b.w; c.drawPath(path, line)
-            line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 3.6f * d * b.w; c.drawPath(path, line)
-            line.color = withAlpha(0xFF0A0206.toInt(), al); line.strokeWidth = 1.9f * d * b.w; c.drawPath(path, line)
+            val h = 2.6f * d * b.w
+            boltPath(b, h * 2.0f); fill.color = withAlpha(0xFFFF2A44.toInt(), 0.26f * al); c.drawPath(path, fill)
+            boltPath(b, h)
+            if (b.dark) {
+                fill.color = withAlpha(0xFF2B0710.toInt(), al); c.drawPath(path, fill)
+                line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 1.2f * d; c.drawPath(path, line)
+            } else {
+                fill.color = withAlpha(0xFFE0102C.toInt(), al); c.drawPath(path, fill)
+                boltPath(b, h * 0.38f); fill.color = withAlpha(0xFFFF9AA8.toInt(), al); c.drawPath(path, fill)
+            }
             m--
         }
     }
 
-    override fun hasLive() = puffs.isNotEmpty() || bolts.isNotEmpty() || burstBorn >= 0L
+    override fun hasLive() = puffs.isNotEmpty() || bolts.isNotEmpty()
 
     /** Ambil ulang goresan dengan jarak tetap [step] antar titik (titik terakhir tepat di jari); isi sx/sy, kembalikan jumlahnya. */
     private fun resample(p: ArrayList<Pt>): Int {
@@ -5067,13 +5071,15 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             m--
         }
 
-        // jari dilepas: hantaman di posisi kepalan terakhir, lalu lengan menyentak balik
+        // jari dilepas: petir merah menyambar di sekitar kepalan terakhir
         if (releasedAt >= 0L && !burstDone) {
             val last = strokes.lastOrNull()?.pts?.lastOrNull()
             if (last != null) {
-                burstX = last.x; burstY = last.y; burstBorn = now; initBurst()
-                for (i in 0 until 6) spawnPuff(last.x, last.y, 1.8f)
-                for (i in 0 until 12) spawnBolt(last.x, last.y, rnd() * tauF, (40f + rnd() * 40f) * d, 1.3f, true)
+                for (i in 0 until 9) {
+                    val a = rnd() * tauF
+                    val r = (4f + rnd() * 10f) * d
+                    spawnBolt(last.x + kotlin.math.cos(a) * r, last.y + sin(a) * r, a, (50f + rnd() * 80f) * d, 1.5f, true, false, 220f + rnd() * 160f)
+                }
             }
             burstDone = true
         }
@@ -5081,111 +5087,21 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         hasFist = false
         for (s in strokes) if (s.pts.isNotEmpty()) drawArm(c, s.pts, frac, now)
 
-        // petir haki di kepalan (condong ke depan)
+        // petir haki merah di sekitar tangan (bukan dari tengah kepalan)
         if (hasFist && releasedAt < 0L) {
-            boltAcc += 20f * sec
+            boltAcc += 22f * sec
+            val fr = Math.toRadians(fistDeg.toDouble()).toFloat()
+            val cx = fistX + kotlin.math.cos(fr) * 6f * d
+            val cy = fistY + sin(fr) * 6f * d
             while (boltAcc >= 1f) {
                 boltAcc -= 1f
-                val a = Math.toRadians(fistDeg.toDouble()).toFloat() + (rnd() - 0.5f) * 2.6f
+                val a = rnd() * tauF
                 val r = (8f + rnd() * 8f) * d
-                spawnBolt(fistX + kotlin.math.cos(Math.toRadians(fistDeg.toDouble())).toFloat() * 10f * d + kotlin.math.cos(a) * r * 0.5f,
-                    fistY + sin(Math.toRadians(fistDeg.toDouble())).toFloat() * 10f * d + sin(a) * r * 0.5f,
-                    a, (16f + rnd() * 26f) * d, 1f, true)
+                spawnBolt(cx + kotlin.math.cos(a) * r, cy + sin(a) * r, a + (rnd() - 0.5f) * 0.8f, (14f + rnd() * 18f) * d, 1f, true)
             }
         }
 
-        drawBurst(c, now)
         drawBolts(c, dt)
-    }
-
-    /**
-     * Hantaman gaya manga: kilat putih, garis kecepatan runcing, titik halftone, ledakan bergerigi (hitam-putih-kuning)
-     * yang membesar cepat, dan serpihan bersudut tajam yang berputar sambil terlempar.
-     */
-    private fun drawBurst(c: Canvas, now: Long) {
-        if (burstBorn < 0L) return
-        val e = (now - burstBorn) / burstMs.toFloat()
-        if (e >= 1f) { burstBorn = -1L; return }
-        val out = 1f - (1f - e) * (1f - e) * (1f - e)                 // membesar cepat lalu melambat
-        val fd = if (e < 0.55f) 1f else (1f - e) / 0.45f
-        val bx = burstX
-        val by = burstY
-        val rad = (12f + 44f * out) * d
-
-        // kilat putih sesaat
-        if (e < 0.22f) { fill.color = withAlpha(Color.WHITE, 0.85f * (1f - e / 0.22f)); c.drawCircle(bx, by, rad * 1.5f, fill) }
-
-        // garis kecepatan: segitiga runcing, lebar di dekat ledakan dan lancip ke luar
-        fill.color = withAlpha(Color.WHITE, 0.9f * fd)
-        for (k in 0 until nLine) {
-            val ca = kotlin.math.cos(lnAng[k]); val sa = sin(lnAng[k])
-            val r0 = rad * 1.18f + 6f * d * out
-            val r1 = r0 + (22f + 44f * lnLen[k]) * d * (0.4f + 0.6f * out)
-            val hw = (1.6f + 1.0f * lnLen[k]) * d * (1f - 0.5f * e)
-            path.reset()
-            path.moveTo(bx + ca * r1, by + sa * r1)
-            path.lineTo(bx + ca * r0 - sa * hw, by + sa * r0 + ca * hw)
-            path.lineTo(bx + ca * r0 + sa * hw, by + sa * r0 - ca * hw)
-            path.close()
-            c.drawPath(path, fill)
-        }
-
-        // titik halftone (screentone) melingkar, mengecil ke luar
-        fill.color = withAlpha(Color.WHITE, 0.8f * fd)
-        for (ring in 0 until 3) {
-            val cnt = 20 + ring * 8
-            val rr = rad * (1.32f + 0.14f * ring)
-            val dr = (2.0f - 0.55f * ring) * d * (1f - 0.4f * e)
-            for (k in 0 until cnt) {
-                val ang = k * tauF / cnt + ring * 0.15f
-                c.drawCircle(bx + kotlin.math.cos(ang) * rr, by + sin(ang) * rr, dr, fill)
-            }
-        }
-
-        // ledakan bergerigi
-        path.reset()
-        for (k in 0 until spikes * 2) {
-            val ang = k * (tauF / (spikes * 2)) + spikeA[k]
-            val rr = if ((k and 1) == 0) rad * spikeJ[k] * 1.15f else rad * 0.46f * (0.85f + 0.3f * spikeJ[k])
-            val px = bx + kotlin.math.cos(ang) * rr
-            val py = by + sin(ang) * rr
-            if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        c.save(); c.translate(2.5f * d, 2.5f * d)                       // bayangan hitam
-        fill.color = withAlpha(outline, 0.55f * fd); c.drawPath(path, fill)
-        c.restore()
-        fill.color = withAlpha(Color.WHITE, fd); c.drawPath(path, fill)
-        line.strokeWidth = 2.2f * d; line.color = withAlpha(outline, fd); c.drawPath(path, line)
-        c.save(); c.scale(0.56f, 0.56f, bx, by)                         // inti kuning
-        fill.color = withAlpha(0xFFFFE08A.toInt(), fd); c.drawPath(path, fill)
-        c.restore()
-        c.save(); c.scale(0.28f, 0.28f, bx, by)                         // pusat putih
-        fill.color = withAlpha(Color.WHITE, fd); c.drawPath(path, fill)
-        c.restore()
-
-        // serpihan bersudut tajam: segitiga dan segi empat tak beraturan
-        for (k in 0 until nShard) {
-            val dist = rad * 0.9f + (40f + 70f * shSpd[k]) * d * out
-            val x = bx + kotlin.math.cos(shAng[k]) * dist
-            val y = by + sin(shAng[k]) * dist + 28f * d * e * e         // sedikit tertarik gravitasi
-            val sz = shSize[k] * d * (1f - 0.3f * e)
-            c.save()
-            c.translate(x, y)
-            c.rotate(Math.toDegrees((shSpin[k] * e + shAng[k]).toDouble()).toFloat())
-            path.reset()
-            if (k % 2 == 0) {
-                path.moveTo(sz * 1.6f, 0f); path.lineTo(-sz, -sz * 0.9f); path.lineTo(-sz * 0.6f, sz)
-            } else {
-                path.moveTo(-sz, -sz * 0.7f); path.lineTo(sz * 1.2f, -sz * 0.4f); path.lineTo(sz * 0.8f, sz * 0.9f); path.lineTo(-sz * 0.9f, sz * 0.6f)
-            }
-            path.close()
-            fill.color = withAlpha(if (k % 3 == 0) 0xFFB9B2D6.toInt() else 0xFFEDEBF5.toInt(), fd)
-            c.drawPath(path, fill)
-            line.strokeWidth = 1.2f * d; line.color = withAlpha(outline, fd)
-            c.drawPath(path, line)
-            c.restore()
-        }
     }
 
     private fun drawArm(c: Canvas, p: ArrayList<Pt>, frac: Float, now: Long) {
@@ -5230,9 +5146,21 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         val ca = if (releasedAt >= 0L) fade(now) else 1f           // asap memudar bersama lengan yang menyentak balik
         fistX = sx[n - 1]; fistY = sy[n - 1]; fistDeg = fdeg; hasFist = true
 
+        // petir hitam-marun menyambar keluar dari sekitar lengan karena kekuatan haki
+        if (releasedAt < 0L && n >= 6) {
+            armBoltAcc += 14f * curSec
+            while (armBoltAcc >= 1f) {
+                armBoltAcc -= 1f
+                val i = ((0.12f + 0.88f * rnd()) * (n - 1)).toInt().coerceIn(0, n - 1)
+                val sg = if (rnd() < 0.5f) 1f else -1f
+                val nxv = tx[i] * sg; val nyv = ty[i] * sg
+                val ang = kotlin.math.atan2(nyv, nxv) + (rnd() - 0.5f) * 1.2f
+                spawnBolt(sx[i] + nxv * r0 * 1.1f, sy[i] + nyv * r0 * 1.1f, ang, (12f + rnd() * 16f) * d, 0.9f, false, true)
+            }
+        }
+
         // lapisan belakang: awan tebal di pangkal, lalu selubung asap bergerigi di kedua sisi lengan
         drawCloud(c, sx[0], sy[0], sdeg, now, ca, false)
-        if (n >= 4) drawSheath(c, n, r0, now, ca)
 
         if (n >= 2) {
             val lx = -0.62f; val ly = -0.78f                    // arah cahaya (kiri atas)
@@ -5341,34 +5269,8 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     }
 
     /**
-     * Selubung asap bergerigi di kedua sisi lengan: lebar di pangkal, menyempit ke kepalan. Tepinya bergerigi seperti
-     * lidah api dan geriginya bergeser ke arah pangkal (berlawanan arah gesture).
-     */
-    private fun drawSheath(c: Canvas, n: Int, r0: Float, now: Long, ca: Float) {
-        for (side in intArrayOf(-1, 1)) {
-            val sd = side.toFloat()
-            path.reset(); edge.reset()
-            for (i in 0 until n) {
-                val t = i / (n - 1f)
-                val w = r0 * (1.2f + 6.5f * (1f - t).pow(1.3f))
-                val x = -i * 0.11f - now * 0.0026f + sd * 0.37f
-                val j = x - kotlin.math.floor(x)
-                val off = w * (0.45f + 0.55f * j)
-                val px = sx[i] + tx[i] * sd * off
-                val py = sy[i] + ty[i] * sd * off
-                if (i == 0) { path.moveTo(px, py); edge.moveTo(px, py) } else { path.lineTo(px, py); edge.lineTo(px, py) }
-            }
-            for (i in n - 1 downTo 0) path.lineTo(sx[i] + tx[i] * sd * r0 * 0.6f, sy[i] + ty[i] * sd * r0 * 0.6f)
-            path.close()
-            fill.color = withAlpha(0xFFC9CFE6.toInt(), 0.30f * ca); c.drawPath(path, fill)
-            fill.color = withAlpha(Color.WHITE, 0.22f * ca); c.drawPath(path, fill)
-            line.color = withAlpha(Color.WHITE, 0.75f * ca); line.strokeWidth = 1.5f * d; c.drawPath(edge, line)
-        }
-    }
-
-    /**
      * Awal lengan berwarna kulit (2% panjang lengan, minimal ~14 dp supaya tetap terlihat) dengan batas bergerigi:
-     * lidah api hitam menjilat ke dalam kulit. Sisanya lengan haki hitam-merah.
+     * lidah api hitam-marun (statis) menjilat ke dalam kulit. Sisanya lengan haki hitam-merah.
      */
     private fun drawSkinStart(c: Canvas, n: Int, r0: Float, now: Long) {
         val ib = min(n - 1, max(3, Math.ceil((max(0.02f * (n - 1) * step, 14f * d) / step).toDouble()).toInt()))
@@ -5407,20 +5309,18 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         // lidah api hitam di perbatasan (kerangka lokal: +x ke arah kepalan, satuan = r0)
         c.save()
         c.translate(bx, by); c.rotate(bdeg); c.scale(r0, r0)
-        val lw = 1.2f * d / r0
         val nT = 5
         for (k in 0 until nT) {
             val yc = -0.8f + k * 0.4f
-            val L = (0.75f + 0.55f * ((k * 7 + 3) % 5) / 4f) * (0.78f + 0.22f * sin(now * 0.012f + k * 1.7f))
-            val bend = 0.28f * sin(now * 0.009f + k * 2.3f)
+            val L = 0.8f + 0.5f * ((k * 7 + 3) % 5) / 4f
+            val bend = 0.3f
             val hw = 0.29f
             path.reset()
             path.moveTo(0.5f, yc - hw)
             path.cubicTo(0.0f, yc - hw, -L * 0.45f, yc - hw * 0.2f + bend, -L, yc + bend * 1.6f)
             path.cubicTo(-L * 0.30f, yc + hw * 0.4f, 0.0f, yc + hw, 0.5f, yc + hw)
             path.close()
-            fill.color = skinShade; c.drawPath(path, fill)
-            line.color = skinHi; line.strokeWidth = lw; c.drawPath(path, line)
+            fill.color = 0xFF1A050C.toInt(); c.drawPath(path, fill)
         }
         c.restore()
     }
