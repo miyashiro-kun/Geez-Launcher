@@ -73,7 +73,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: keluar dari awan kabut dengan cincin kabut melingkar di pangkalnya, kepalan di ujung jari, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4856,11 +4856,12 @@ class JellyfishTrail(d: Float) : Trail(d) {
 
 /**
  * Gomu Gomu no Python: lengan karet yang memanjang menyusuri goresan jari, berkelok-kelok seperti ular.
- * Lengan marun kehitaman yang mengilap (garis tepi hitam, pantulan merah, kilau putih terputus-putus) keluar dari
- * awan kabut putih di titik awal, dengan cincin kabut melingkari pangkalnya (seperti kabut melingkar di leher) dan
- * satu lagi di pergelangan; lengan makin menipis seiring makin panjang (meregang) dan kepalan ada di ujung jari.
- * Kepulan asap muncul di luar lengan, tidak di atasnya. Saat jari dilepas muncul efek hantaman gaya manga (ledakan
- * bergerigi, garis kecepatan, titik halftone, serpihan bersudut tajam), lalu lengan menyentak balik ke dalam kabut.
+ * Awal lengan (sekitar 2%) berwarna kulit, perbatasannya berupa lidah api hitam, dan sisanya lengan haki hitam-merah
+ * mengilap (garis tepi hitam, pantulan merah, kilau putih terputus-putus). Di pangkal ada awan asap tebal dan
+ * selubung asap bergerigi di kedua sisi lengan (lebar di pangkal, menyempit ke kepalan) yang mengalir ke arah
+ * berlawanan gesture seperti api berkobar tapi asap. Di ujung ada kepalan dengan petir haki hitam-merah.
+ * Saat jari dilepas muncul hantaman gaya manga (ledakan bergerigi, garis kecepatan, titik halftone, serpihan
+ * bersudut tajam, plus semburan petir), lalu lengan menyentak balik.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
@@ -4928,6 +4929,21 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var smokeAcc = 0f
     private var curSec = 0f
 
+    // kulit di awal lengan
+    private val flesh = 0xFFFFCFAE.toInt()
+    private val fleshShade = 0xFFE59A7C.toInt()
+    private val fleshHi = 0xFFFFF0E4.toInt()
+    private val edge = Path()
+
+    // petir haki hitam-merah di kepalan
+    private class Bolt(val px: FloatArray, val py: FloatArray, val life: Float, val w: Float) { var age = 0f }
+    private val bolts = ArrayList<Bolt>()
+    private var boltAcc = 0f
+    private var hasFist = false
+    private var fistX = 0f
+    private var fistY = 0f
+    private var fistDeg = 0f
+
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
         if (first) { lastX = x; lastY = y; puffDist = 0f; burstDone = false; burstBorn = -1L; return }
         puffDist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
@@ -4935,22 +4951,55 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     }
 
     private fun spawnPuff(x: Float, y: Float, k: Float) {
-        if (puffs.size >= 90) return
+        if (puffs.size >= 170) return
         val a = rnd() * 6.2831855f
         val sp = (8f + rnd() * 26f) * d * k
         puffs.add(Puff(x + (rnd() - 0.5f) * 8f * d, y + (rnd() - 0.5f) * 8f * d,
             kotlin.math.cos(a) * sp, sin(a) * sp, 700f + rnd() * 700f, (5.5f + rnd() * 4.5f) * d * k))
     }
 
-    /** Kepulan asap pelan yang naik dari titik di lengan. */
-    private fun spawnWisp(x: Float, y: Float, ox: Float, oy: Float) {
-        if (puffs.size >= 90) return
-        puffs.add(Puff(x + (rnd() - 0.5f) * 6f * d, y + (rnd() - 0.5f) * 6f * d,
-            ox * (6f + rnd() * 10f) * d + (rnd() - 0.5f) * 8f * d, oy * (6f + rnd() * 10f) * d - (4f + rnd() * 10f) * d,
-            900f + rnd() * 900f, (7f + rnd() * 6f) * d))
+    /** Asap tebal yang mengalir ke belakang (arah ([bx],[by]) = berlawanan arah gesture), seperti api berkobar tapi asap. */
+    private fun spawnPlume(x: Float, y: Float, bx: Float, by: Float, sp: Float, size: Float) {
+        if (puffs.size >= 170) return
+        val sd = (rnd() - 0.5f) * 16f * d
+        puffs.add(Puff(x, y, bx * sp - by * sd, by * sp + bx * sd, 600f + rnd() * 600f, size))
     }
 
-    override fun hasLive() = puffs.isNotEmpty() || burstBorn >= 0L
+    /** Satu petir bergerigi (7 ruas) dari ([x],[y]) ke arah [ang]; kadang bercabang. */
+    private fun spawnBolt(x: Float, y: Float, ang: Float, len: Float, w: Float, fork: Boolean) {
+        if (bolts.size >= 44) return
+        val segs = 7
+        val px = FloatArray(segs + 1); val py = FloatArray(segs + 1)
+        px[0] = x; py[0] = y
+        var a = ang
+        val sl = len / segs
+        for (k in 1..segs) {
+            a += (rnd() - 0.5f) * 1.5f
+            val j = (rnd() - 0.5f) * sl * 0.9f
+            px[k] = px[k - 1] + kotlin.math.cos(a) * sl - sin(a) * j
+            py[k] = py[k - 1] + sin(a) * sl + kotlin.math.cos(a) * j
+        }
+        bolts.add(Bolt(px, py, 120f + rnd() * 140f, w))
+        if (fork && rnd() < 0.5f) spawnBolt(px[3], py[3], ang + (if (rnd() < 0.5f) 0.9f else -0.9f), len * 0.5f, w * 0.7f, false)
+    }
+
+    private fun drawBolts(c: Canvas, dt: Long) {
+        var m = bolts.size - 1
+        while (m >= 0) {
+            val b = bolts[m]
+            b.age += dt
+            if (b.age >= b.life) { bolts.removeAt(m); m--; continue }
+            val al = 1f - b.age / b.life
+            path.reset(); path.moveTo(b.px[0], b.py[0])
+            for (k in 1 until b.px.size) path.lineTo(b.px[k], b.py[k])
+            line.color = withAlpha(0xFFFF2A44.toInt(), 0.30f * al); line.strokeWidth = 6.5f * d * b.w; c.drawPath(path, line)
+            line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 3.6f * d * b.w; c.drawPath(path, line)
+            line.color = withAlpha(0xFF0A0206.toInt(), al); line.strokeWidth = 1.9f * d * b.w; c.drawPath(path, line)
+            m--
+        }
+    }
+
+    override fun hasLive() = puffs.isNotEmpty() || bolts.isNotEmpty() || burstBorn >= 0L
 
     /** Ambil ulang goresan dengan jarak tetap [step] antar titik (titik terakhir tepat di jari); isi sx/sy, kembalikan jumlahnya. */
     private fun resample(p: ArrayList<Pt>): Int {
@@ -5003,7 +5052,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             if (o.age >= o.life) { puffs.removeAt(m); m--; continue }
             o.vx *= (1f - 1.4f * sec); o.vy *= (1f - 1.4f * sec)
             o.x += (o.vx + sin(o.age * 0.004f + o.r) * 8f * d) * sec
-            o.y += o.vy * sec - 9f * d * sec
+            o.y += o.vy * sec - 3f * d * sec
             val pr = o.age / o.life
             val rr = o.r * (1f + 2.2f * pr)
             val al = (1f - pr) * min(1f, pr / 0.12f + 0.25f)
@@ -5024,13 +5073,29 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             if (last != null) {
                 burstX = last.x; burstY = last.y; burstBorn = now; initBurst()
                 for (i in 0 until 6) spawnPuff(last.x, last.y, 1.8f)
+                for (i in 0 until 12) spawnBolt(last.x, last.y, rnd() * tauF, (40f + rnd() * 40f) * d, 1.3f, true)
             }
             burstDone = true
         }
         val frac = if (releasedAt < 0L) 1f else { val e = 1f - fade(now); 1f - e * e }
+        hasFist = false
         for (s in strokes) if (s.pts.isNotEmpty()) drawArm(c, s.pts, frac, now)
 
+        // petir haki di kepalan (condong ke depan)
+        if (hasFist && releasedAt < 0L) {
+            boltAcc += 20f * sec
+            while (boltAcc >= 1f) {
+                boltAcc -= 1f
+                val a = Math.toRadians(fistDeg.toDouble()).toFloat() + (rnd() - 0.5f) * 2.6f
+                val r = (8f + rnd() * 8f) * d
+                spawnBolt(fistX + kotlin.math.cos(Math.toRadians(fistDeg.toDouble())).toFloat() * 10f * d + kotlin.math.cos(a) * r * 0.5f,
+                    fistY + sin(Math.toRadians(fistDeg.toDouble())).toFloat() * 10f * d + sin(a) * r * 0.5f,
+                    a, (16f + rnd() * 26f) * d, 1f, true)
+            }
+        }
+
         drawBurst(c, now)
+        drawBolts(c, dt)
     }
 
     /**
@@ -5128,40 +5193,46 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         if (frac < 1f) n = max(1, 1 + ((n - 1) * frac).toInt())
         smooth(n)
 
-        // asap mengepul dari titik acak sepanjang lengan (lebih sering dekat kepalan)
-        if (n >= 2) {
-            smokeAcc += 14f * curSec
-            while (smokeAcc >= 1f) {
-                smokeAcc -= 1f
-                val i = ((n - 1) * rnd().pow(0.6f)).toInt().coerceIn(0, n - 1)
-                val a0 = max(0, i - 1); val b0 = min(n - 1, i + 1)
-                var dx = sx[b0] - sx[a0]; var dy = sy[b0] - sy[a0]
-                val l = hypot(dx, dy)
-                if (l > 0f) { dx /= l; dy /= l }
-                val sg = if (rnd() < 0.5f) 1f else -1f              // muncul di luar lengan, bukan di atasnya
-                val off = 6.0f * d * (1.8f + rnd() * 1.8f) * sg
-                spawnWisp(sx[i] - dy * off, sy[i] + dx * off, -dy * sg, dx * sg)
-            }
-        }
-
         val stretch = ((n - 1) * step / (1100f * d)).coerceIn(0f, 1f)
         val r0 = 6.0f * d * (1f - 0.28f * stretch)              // makin panjang, makin tipis (karet meregang)
 
-        // arah lengan di pangkal (dan di ujung) untuk awan, cincin kabut, dan kepalan
+        // normal tiap titik (disimpan di tx/ty, dipakai selubung asap)
+        for (i in 0 until n) {
+            val a0 = max(0, i - 1); val b0 = min(n - 1, i + 1)
+            var dx = sx[b0] - sx[a0]; var dy = sy[b0] - sy[a0]
+            val l = hypot(dx, dy)
+            if (l > 0f) { dx /= l; dy /= l }
+            tx[i] = -dy; ty[i] = dx
+        }
+
+        // asap tebal di pangkal lengan, mengalir ke arah berlawanan gesture (paling banyak di dekat awal)
+        if (n >= 2) {
+            smokeAcc += 46f * curSec
+            while (smokeAcc >= 1f) {
+                smokeAcc -= 1f
+                val atStart = rnd() < 0.3f
+                val tt = if (atStart) 0f else rnd().pow(2.2f)
+                val i = ((n - 1) * tt).toInt().coerceIn(0, n - 1)
+                val dx = ty[i]; val dy = -tx[i]                  // arah lengan
+                val w = r0 * (1.2f + 6.5f * (1f - tt).pow(1.3f))
+                val off = (rnd() - 0.5f) * 1.6f * w
+                val back = if (atStart) rnd() * 8f * d else 0f
+                spawnPlume(sx[i] - dx * back - dy * off, sy[i] - dy * back + dx * off, -dx, -dy,
+                    (60f + rnd() * 50f) * d, (5f + 8f * (1f - tt)) * d)
+            }
+        }
+
+        // arah lengan di pangkal (dan di ujung) untuk awan dan kepalan
         val k0 = min(n - 1, 5)
         val sdeg = if (k0 >= 1) Math.toDegrees(kotlin.math.atan2((sy[k0] - sy[0]).toDouble(), (sx[k0] - sx[0]).toDouble())).toFloat() else -90f
         val ea = max(0, n - 4)
         val fdeg = if (n - 1 > ea) Math.toDegrees(kotlin.math.atan2((sy[n - 1] - sy[ea]).toDouble(), (sx[n - 1] - sx[ea]).toDouble())).toFloat() else sdeg
-        val ca = if (releasedAt >= 0L) fade(now) else 1f           // kabut memudar bersama lengan yang menyentak balik
+        val ca = if (releasedAt >= 0L) fade(now) else 1f           // asap memudar bersama lengan yang menyentak balik
+        fistX = sx[n - 1]; fistY = sy[n - 1]; fistDeg = fdeg; hasFist = true
 
-        // lapisan belakang: awan di pangkal dan setengah belakang cincin kabut
+        // lapisan belakang: awan tebal di pangkal, lalu selubung asap bergerigi di kedua sisi lengan
         drawCloud(c, sx[0], sy[0], sdeg, now, ca, false)
-        for (q in 0 until 2) {
-            val dd = (16f + 12f * q) * d
-            drawRing(c, sx[0] + kotlin.math.cos(Math.toRadians(sdeg.toDouble())).toFloat() * dd,
-                sy[0] + sin(Math.toRadians(sdeg.toDouble())).toFloat() * dd, sdeg, 14.5f - 1.5f * q, now, q * 1.9f, ca, false)
-        }
-        if (n >= 8) drawRing(c, sx[n - 1 - 3], sy[n - 1 - 3], fdeg, 13f, now, 4.3f, ca, false)
+        if (n >= 4) drawSheath(c, n, r0, now, ca)
 
         if (n >= 2) {
             val lx = -0.62f; val ly = -0.78f                    // arah cahaya (kiri atas)
@@ -5207,13 +5278,10 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             }
         }
 
-        // lapisan depan: setengah depan cincin kabut, lalu kabut yang menutupi pangkal lengan (lengan "keluar dari kabut")
-        for (q in 0 until 2) {
-            val dd = (16f + 12f * q) * d
-            drawRing(c, sx[0] + kotlin.math.cos(Math.toRadians(sdeg.toDouble())).toFloat() * dd,
-                sy[0] + sin(Math.toRadians(sdeg.toDouble())).toFloat() * dd, sdeg, 14.5f - 1.5f * q, now, q * 1.9f, ca, true)
-        }
-        if (n >= 8) drawRing(c, sx[n - 1 - 3], sy[n - 1 - 3], fdeg, 13f, now, 4.3f, ca, true)
+        // awal lengan berwarna kulit (~2% panjang lengan), perbatasannya motif api hitam
+        if (n >= 2) drawSkinStart(c, n, r0, now)
+
+        // kabut yang menutupi pangkal lengan (lengan "keluar dari kabut")
         drawCloud(c, sx[0], sy[0], sdeg, now, ca, true)
 
         // kepalan di ujung jari
@@ -5243,7 +5311,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             val a = k * 6.2831855f / nBack + r.nextFloat() * 0.5f
             val dd = 6f + r.nextFloat() * 9f
             cbx[k] = kotlin.math.cos(a) * dd; cby[k] = sin(a) * dd * 0.85f
-            cbr[k] = 11f + r.nextFloat() * 8f; cbp[k] = r.nextFloat() * 6.28f
+            cbr[k] = 14f + r.nextFloat() * 9f; cbp[k] = r.nextFloat() * 6.28f
         }
         for (k in 0 until nFront) {
             val a = k * 6.2831855f / nFront + 0.6f + r.nextFloat() * 0.5f
@@ -5262,7 +5330,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             for (k in 0 until nBack) {
                 val t = now * 0.0016f * (1f + k * 0.13f) + cbp[k]
                 drawPuff(c, cx + (cbx[k] + 3f * sin(t)) * d, cy + (cby[k] + 3f * kotlin.math.cos(t)) * d,
-                    cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)), 1.35f * a)
+                    cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)), 1.6f * a)
             }
         } else {
             for (k in 0 until nFront) {
@@ -5273,19 +5341,87 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     }
 
     /**
-     * Cincin kabut yang melingkari lengan (seperti kabut melingkar di leher). Cincin berupa elips tipis tegak lurus
-     * sumbu lengan; setengah belakangnya digambar sebelum lengan ([front] = false), setengah depannya sesudah lengan.
+     * Selubung asap bergerigi di kedua sisi lengan: lebar di pangkal, menyempit ke kepalan. Tepinya bergerigi seperti
+     * lidah api dan geriginya bergeser ke arah pangkal (berlawanan arah gesture).
      */
-    private fun drawRing(c: Canvas, x: Float, y: Float, deg: Float, radius: Float, now: Long, seed: Float, a: Float, front: Boolean) {
-        val ry = radius * d * (1f + 0.07f * sin(now * 0.004f + seed))
-        val rx = 6.5f * d * (1f + 0.15f * sin(now * 0.0031f + seed * 2f))
+    private fun drawSheath(c: Canvas, n: Int, r0: Float, now: Long, ca: Float) {
+        for (side in intArrayOf(-1, 1)) {
+            val sd = side.toFloat()
+            path.reset(); edge.reset()
+            for (i in 0 until n) {
+                val t = i / (n - 1f)
+                val w = r0 * (1.2f + 6.5f * (1f - t).pow(1.3f))
+                val x = -i * 0.11f - now * 0.0026f + sd * 0.37f
+                val j = x - kotlin.math.floor(x)
+                val off = w * (0.45f + 0.55f * j)
+                val px = sx[i] + tx[i] * sd * off
+                val py = sy[i] + ty[i] * sd * off
+                if (i == 0) { path.moveTo(px, py); edge.moveTo(px, py) } else { path.lineTo(px, py); edge.lineTo(px, py) }
+            }
+            for (i in n - 1 downTo 0) path.lineTo(sx[i] + tx[i] * sd * r0 * 0.6f, sy[i] + ty[i] * sd * r0 * 0.6f)
+            path.close()
+            fill.color = withAlpha(0xFFC9CFE6.toInt(), 0.30f * ca); c.drawPath(path, fill)
+            fill.color = withAlpha(Color.WHITE, 0.22f * ca); c.drawPath(path, fill)
+            line.color = withAlpha(Color.WHITE, 0.75f * ca); line.strokeWidth = 1.5f * d; c.drawPath(edge, line)
+        }
+    }
+
+    /**
+     * Awal lengan berwarna kulit (2% panjang lengan, minimal ~14 dp supaya tetap terlihat) dengan batas bergerigi:
+     * lidah api hitam menjilat ke dalam kulit. Sisanya lengan haki hitam-merah.
+     */
+    private fun drawSkinStart(c: Canvas, n: Int, r0: Float, now: Long) {
+        val ib = min(n - 1, max(3, Math.ceil((max(0.02f * (n - 1) * step, 14f * d) / step).toDouble()).toInt()))
+        val a0 = max(0, ib - 3); val b0 = min(n - 1, ib + 3)
+        val bdeg = Math.toDegrees(kotlin.math.atan2((sy[b0] - sy[a0]).toDouble(), (sx[b0] - sx[a0]).toDouble())).toFloat()
+        val bx = sx[ib]; val by = sy[ib]
+        val full = ib >= n - 1
+
         c.save()
-        c.translate(x, y); c.rotate(deg + 5f * sin(now * 0.0025f + seed))
-        rect.set(-rx, -ry, rx, ry)
-        val start = if (front) -90f else 90f
-        line.color = withAlpha(0xFFC9CFE6.toInt(), 0.24f * a); line.strokeWidth = 8f * d; c.drawArc(rect, start, 180f, false, line)
-        line.color = withAlpha(Color.WHITE, 0.58f * a); line.strokeWidth = 4.6f * d; c.drawArc(rect, start, 180f, false, line)
-        line.color = withAlpha(Color.WHITE, 0.90f * a); line.strokeWidth = 2.0f * d; c.drawArc(rect, start, 180f, false, line)
+        if (!full) {
+            c.translate(bx, by); c.rotate(bdeg)
+            c.clipRect(-1000f * d, -100f * d, 0f, 100f * d)       // kulit berhenti tepat di garis perbatasan
+            c.rotate(-bdeg); c.translate(-bx, -by)
+        }
+        line.color = flesh
+        for (i in 1..ib) { line.strokeWidth = 2f * armR(r0, i, now); c.drawLine(sx[i - 1], sy[i - 1], sx[i], sy[i], line) }
+        val lx = -0.62f; val ly = -0.78f
+        for (pass in 0 until 2) {
+            var px = 0f; var py = 0f
+            for (i in 0..ib) {
+                val r = armR(r0, i, now)
+                val side = tx[i] * lx + ty[i] * ly
+                val off = side * (if (pass == 0) -0.50f else 0.55f) * r
+                val qx = sx[i] + tx[i] * off; val qy = sy[i] + ty[i] * off
+                if (i > 0) {
+                    if (pass == 0) { line.color = withAlpha(fleshShade, 0.85f); line.strokeWidth = r * 0.8f }
+                    else { line.color = withAlpha(fleshHi, 0.9f); line.strokeWidth = r * 0.32f }
+                    c.drawLine(px, py, qx, qy, line)
+                }
+                px = qx; py = qy
+            }
+        }
+        c.restore()
+        if (full) return
+
+        // lidah api hitam di perbatasan (kerangka lokal: +x ke arah kepalan, satuan = r0)
+        c.save()
+        c.translate(bx, by); c.rotate(bdeg); c.scale(r0, r0)
+        val lw = 1.2f * d / r0
+        val nT = 5
+        for (k in 0 until nT) {
+            val yc = -0.8f + k * 0.4f
+            val L = (0.75f + 0.55f * ((k * 7 + 3) % 5) / 4f) * (0.78f + 0.22f * sin(now * 0.012f + k * 1.7f))
+            val bend = 0.28f * sin(now * 0.009f + k * 2.3f)
+            val hw = 0.29f
+            path.reset()
+            path.moveTo(0.5f, yc - hw)
+            path.cubicTo(0.0f, yc - hw, -L * 0.45f, yc - hw * 0.2f + bend, -L, yc + bend * 1.6f)
+            path.cubicTo(-L * 0.30f, yc + hw * 0.4f, 0.0f, yc + hw, 0.5f, yc + hw)
+            path.close()
+            fill.color = skinShade; c.drawPath(path, fill)
+            line.color = skinHi; line.strokeWidth = lw; c.drawPath(path, line)
+        }
         c.restore()
     }
 
