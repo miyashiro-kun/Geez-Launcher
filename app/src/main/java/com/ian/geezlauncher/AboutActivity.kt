@@ -1,5 +1,7 @@
 package com.ian.geezlauncher
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -79,6 +81,33 @@ class AboutActivity : AppCompatActivity() {
         infoRow(I18n.t("about.platform"), "Android 8.1+ · Kotlin · Material 3")
         infoRow(I18n.t("lang.title"), I18n.current.native)
         addCard(info)
+
+        // kredit: pustaka yang dipakai dan sumber seni ubur-ubur
+        val credits = Ui.card(this)
+        credits.body.addView(Ui.title(this, I18n.t("about.credits")), Ui.lp(-1, -2, b = 4.dp(this)))
+        credits.body.addView(Ui.muted(this, I18n.t("about.credits_note")), Ui.lp(-1, -2, b = 6.dp(this)))
+        fun creditRow(name: String, by: String, url: String) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 9.dp(context), 0, 9.dp(context))
+                isClickable = true
+                setOnClickListener {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+                }
+            }
+            row.addView(Ui.body(this, name), Ui.lp(0, -2, 1.3f))
+            row.addView(Ui.muted(this, by).apply { gravity = Gravity.END }, Ui.lp(0, -2, 1f))
+            credits.body.addView(row)
+        }
+        creditRow("Kotlin", "JetBrains · Apache 2.0", "https://github.com/JetBrains/kotlin")
+        creditRow("AndroidX Core KTX", "Google · Apache 2.0", "https://developer.android.com/jetpack/androidx/releases/core")
+        creditRow("AndroidX AppCompat", "Google · Apache 2.0", "https://developer.android.com/jetpack/androidx/releases/appcompat")
+        creditRow("AndroidX ViewPager2", "Google · Apache 2.0", "https://developer.android.com/jetpack/androidx/releases/viewpager2")
+        creditRow("Material Components", "Google · Apache 2.0", "https://github.com/material-components/material-components-android")
+        credits.body.addView(Ui.title(this, I18n.t("about.credits_art")), Ui.lp(-1, -2, t = 14.dp(this), b = 4.dp(this)))
+        credits.body.addView(Ui.muted(this, I18n.t("about.credits_art_note")), Ui.lp(-1, -2, b = 2.dp(this)))
+        creditRow("Namida", "namidaco", "https://github.com/namidaco/namida")
+        addCard(credits)
 
         setContentView(Ui.screen(this, I18n.t("about.title"), null,
             ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }))
