@@ -66,9 +66,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
         var rasenganBg: Bitmap? = null
         var jellydaBg: Bitmap? = null
         var gomuBg: Bitmap? = null
+        var yugiohBg: Bitmap? = null
     }
 
-    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON || type == TrailType.RASENGAN || type == TrailType.JELLYFISH || type == TrailType.GOMU
+    private fun hasImageBg() = type == TrailType.ASTEROID || type == TrailType.FLAG || type == TrailType.PAIMON || type == TrailType.RASENGAN || type == TrailType.JELLYFISH || type == TrailType.GOMU || type == TrailType.YUGIOH
 
     /** Tiap banner memakai gambarnya sendiri: Astral Express, Sunbringer, dan Paimon. */
     private fun bgImage(): Bitmap? {
@@ -96,6 +97,10 @@ class TrailPreviewView(ctx: Context) : View(ctx) {
             TrailType.GOMU -> {
                 if (gomuBg == null) gomuBg = load(R.drawable.gomu_bg)
                 gomuBg
+            }
+            TrailType.YUGIOH -> {
+                if (yugiohBg == null) yugiohBg = load(R.drawable.yugioh_bg)
+                yugiohBg
             }
             else -> null
         }

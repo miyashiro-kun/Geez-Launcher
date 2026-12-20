@@ -1,5 +1,7 @@
 package com.ian.geezlauncher
 
+import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.Path
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -24,7 +27,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Empat puluh delapan jenis jejak gestur. */
+/** Empat puluh sembilan jenis jejak gestur. */
 enum class TrailType(val id: String, private val idTitle: String, val desc: String) {
     SUMI("sumi", "Tinta Sumi", "Kuas tinta hitam ala kaligrafi Jepang: tebal saat digores pelan, tipis dan kering saat cepat."),
     RIPPLE("ripple", "Riak Air", "Riak melebar di sepanjang goresan, seperti menulis di permukaan air."),
@@ -73,7 +76,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal bergaya anime (cel shading) berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal bergaya anime (cel shading) berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas."),
+    YUGIOH("yugioh", "Yu-Gi-Oh! Card Trail", "Kartu Yu-Gi-Oh! keluar satu per satu di sepanjang goresanmu dengan kilau kecil, lalu melayang pelan sambil terbalik dan berputar acak. Sisi belakang memakai punggung kartu Duel Monsters, sisi depan gambar kartu acak dari database YGOPRODeck. Setelah beberapa saat kartu menghilang.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -133,6 +137,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
             RASENGAN -> RasenganTrail(density)
             JELLYFISH -> JellyfishTrail(density)
             GOMU -> GomuPythonTrail(density)
+            YUGIOH -> YugiohTrail(density)
         }
         trail.configure(cfg)
         return trail
@@ -5775,4 +5780,223 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         rect.set(5.2f, 5.6f, 9.6f, 6.9f); c.drawOval(rect, fill)
         c.restore()
     }
+}
+
+
+// ───────────────────────── 49. Yu-Gi-Oh! Card Trail ─────────────────────────
+
+/**
+ * Yu-Gi-Oh! Card Trail: kartu keluar satu per satu di sepanjang goresan jari (jarak antar kartu diacak).
+ * Tiap kartu muncul dengan kilau kecil, melayang pelan, berputar di bidang layar, dan terbalik (flip) seperti
+ * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Laju flip berayun sendiri-sendiri sehingga arah dan
+ * tempo tiap kartu berbeda. Setelah beberapa detik kartu mengecil sambil memudar dan menghilang.
+ *
+ * Sisi belakang: gambar punggung kartu ([YugiohAssets.back]); sisi depan: gambar kartu acak dari database
+ * ([YugiohAssets.takeFace]). Selama gambar belum siap (mis. sedang mengunduh atau tanpa internet) kartu memakai
+ * bingkai bawaan hasil gambar kode, lalu otomatis berganti begitu gambar tersedia.
+ */
+class YugiohTrail(d: Float) : Trail(d) {
+    override val fadeMs = 300L
+
+    private class Card(
+        var x: Float, var y: Float, val vx: Float, val vy: Float,
+        val w: Float, val h: Float,
+        val rot0: Float, val rotV: Float,                          // putaran bidang layar (derajat, derajat/detik)
+        val flip0: Float, val flipV: Float, val wob: Float, val wobF: Float,   // sudut flip (radian) dan ayunannya
+        val tiltAmp: Float, val tiltF: Float,                      // goyangan miring (derajat)
+        val life: Float
+    ) {
+        var age = 0f
+        var face: Bitmap? = null
+        val clip = Path()
+        init {
+            val r = w * 0.05f
+            clip.addRoundRect(-w / 2f, -h / 2f, w / 2f, h / 2f, r, r, Path.Direction.CW)
+        }
+    }
+
+    private class Spark(var x: Float, var y: Float, val vx: Float, val vy: Float, val life: Float, val size: Float, val col: Int) {
+        var age = 0f
+    }
+
+    private val cards = ArrayList<Card>()
+    private val sparks = ArrayList<Spark>()
+    private val maxCards = 14
+
+    private var lastX = 0f
+    private var lastY = 0f
+    private var acc = 0f
+    private var gap = 0f
+    private var dirX = 0f
+    private var dirY = -1f
+
+    private val cam = Camera()
+    private val m3 = Matrix()
+    private val dst = RectF()
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val sparkCols = intArrayOf(0xFFFFE9A8.toInt(), 0xFFFFFFFF.toInt(), 0xFF9FD8FF.toInt())
+
+    init { YugiohAssets.start() }
+
+    override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
+        if (first) {
+            lastX = x; lastY = y; acc = 0f
+            gap = (38f + rnd() * 30f) * d
+            dirX = 0f; dirY = -1f
+            spawn(x, y)
+            return
+        }
+        val dx = x - lastX
+        val dy = y - lastY
+        val s = hypot(dx, dy)
+        lastX = x; lastY = y
+        if (s > 0.5f * d) {
+            dirX = dirX * 0.6f + dx / s * 0.4f
+            dirY = dirY * 0.6f + dy / s * 0.4f
+            val l = hypot(dirX, dirY)
+            if (l > 0.001f) { dirX /= l; dirY /= l }
+        }
+        acc += s
+        if (acc >= gap) {
+            acc = 0f
+            gap = (44f + rnd() * 46f) * d
+            spawn(x, y)
+        }
+    }
+
+    private fun sgn(): Float = if (Random.nextBoolean()) 1f else -1f
+
+    private fun spawn(x: Float, y: Float) {
+        if (cards.size >= maxCards) return
+        val off = (rnd() * 2f - 1f) * 14f * d
+        val px = x - dirY * off
+        val py = y + dirX * off
+        val ang = rnd() * 6.2831855f
+        val sp = (6f + rnd() * 16f) * d
+        val w = (40f + rnd() * 20f) * d
+        val k = Card(
+            px, py, cos(ang) * sp, sin(ang) * sp,
+            w, w * 86f / 59f,
+            (rnd() * 2f - 1f) * 35f, sgn() * (10f + rnd() * 30f),
+            rnd() * 6.2831855f, sgn() * (0.9f + rnd() * 1.3f), 0.5f + rnd(), 1f + rnd() * 2f,
+            6f + rnd() * 10f, 0.8f + rnd() * 1.2f,
+            2.8f + rnd() * 2.6f
+        )
+        k.face = YugiohAssets.takeFace()
+        cards.add(k)
+        for (i in 0 until 7) {
+            val a = rnd() * 6.2831855f
+            val v = (14f + rnd() * 40f) * d
+            sparks.add(Spark(px, py, cos(a) * v, sin(a) * v, 0.5f + rnd() * 0.5f, (1.6f + rnd() * 2.2f) * d, sparkCols[Random.nextInt(sparkCols.size)]))
+        }
+    }
+
+    override fun hasLive(): Boolean = cards.isNotEmpty() || sparks.isNotEmpty()
+
+    override fun render(c: Canvas, now: Long, dt: Long) {
+        val ds = dt / 1000f
+        var i = 0
+        while (i < cards.size) {
+            val k = cards[i]
+            k.age += ds
+            if (k.age >= k.life) { cards.removeAt(i); continue }
+            k.x += k.vx * ds
+            k.y += k.vy * ds
+            drawCard(c, k)
+            i++
+        }
+        i = 0
+        while (i < sparks.size) {
+            val s = sparks[i]
+            s.age += ds
+            if (s.age >= s.life) { sparks.removeAt(i); continue }
+            s.x += s.vx * ds
+            s.y += s.vy * ds
+            val p = 1f - s.age / s.life
+            val r = s.size * (0.4f + 0.6f * p)
+            fill.color = withAlpha(s.col, 0.9f * p)
+            c.drawCircle(s.x, s.y, r * 0.55f, fill)
+            line.color = withAlpha(s.col, 0.8f * p)
+            line.strokeWidth = max(0.8f * d, r * 0.3f)
+            c.drawLine(s.x - r * 2f, s.y, s.x + r * 2f, s.y, line)
+            c.drawLine(s.x, s.y - r * 2f, s.x, s.y + r * 2f, line)
+            i++
+        }
+    }
+
+    private fun drawCard(c: Canvas, k: Card) {
+        // muncul: membesar cepat dengan sedikit melampaui; hilang: mengecil sambil memudar
+        val inT = (k.age / 0.35f).coerceIn(0f, 1f)
+        val outT = ((k.life - k.age) / 0.7f).coerceIn(0f, 1f)
+        val back = 1.70158f
+        val pop = 1f + (back + 1f) * (inT - 1f).pow(3) + back * (inT - 1f).pow(2)
+        val sc = pop * (0.7f + 0.3f * outT)
+        val a = min(inT * 1.4f, 1f) * outT
+        if (a <= 0.01f) return
+
+        val th = k.flip0 + k.flipV * k.age + k.wob * sin(k.wobF * k.age)
+        val cs = cos(th)
+        val front = cs > 0f
+        if (front && k.face == null) k.face = YugiohAssets.takeFace()
+        val ac = abs(cs)
+
+        // pendar keemasan di belakang kartu
+        glow.color = withAlpha(0xFFFFD27A.toInt(), 0.10f * a)
+        c.drawCircle(k.x, k.y, k.h * 0.62f * sc, glow)
+        glow.color = withAlpha(0xFFFFD27A.toInt(), 0.05f * a)
+        c.drawCircle(k.x, k.y, k.h * 0.82f * sc, glow)
+        if (ac < 0.03f) return   // tepat menyamping: kartu setipis kertas
+
+        cam.save()
+        cam.setLocation(0f, 0f, -(k.h * 3.4f) / 72f)
+        cam.rotateX(k.tiltAmp * sin(k.tiltF * k.age))
+        cam.rotateY(th * 57.29578f)
+        cam.getMatrix(m3)
+        cam.restore()
+
+        c.save()
+        c.translate(k.x, k.y)
+        c.rotate(k.rot0 + k.rotV * k.age)
+        c.scale(sc, sc)
+        c.concat(m3)
+        if (!front) c.scale(-1f, 1f)           // 3D membalik gambar; balik lagi supaya punggung kartu tidak terbalik
+        c.clipPath(k.clip)
+        dst.set(-k.w / 2f, -k.h / 2f, k.w / 2f, k.h / 2f)
+        val bmp = if (front) k.face else YugiohAssets.back
+        if (bmp != null) {
+            bmpPaint.alpha = (255f * a).toInt()
+            c.drawBitmap(bmp, null, dst, bmpPaint)
+        } else {
+            drawPlaceholder(c, front, a)
+        }
+        // makin miring, makin gelap (kesan cahaya dari depan)
+        fill.color = Color.argb((255f * a * (1f - ac) * 0.6f).toInt(), 0, 0, 0)
+        c.drawRect(dst, fill)
+        c.restore()
+    }
+
+    /** Kartu polos saat gambar belum tersedia. */
+    private fun drawPlaceholder(c: Canvas, front: Boolean, a: Float) {
+        val w = dst.width()
+        val h = dst.height()
+        if (front) {
+            fill.color = withAlpha(0xFFC9A66B.toInt(), a); c.drawRect(dst, fill)
+            fill.color = withAlpha(0xFF2B2F4A.toInt(), a)
+            c.drawRect(dst.left + w * 0.09f, dst.top + h * 0.20f, dst.right - w * 0.09f, dst.top + h * 0.72f, fill)
+            fill.color = withAlpha(0xFFE9D6A6.toInt(), a)
+            c.drawRect(dst.left + w * 0.07f, dst.top + h * 0.75f, dst.right - w * 0.07f, dst.bottom - h * 0.05f, fill)
+        } else {
+            fill.color = withAlpha(0xFF4A2A14.toInt(), a); c.drawRect(dst, fill)
+            fill.color = withAlpha(0xFF8E3B22.toInt(), a)
+            rect2.set(dst.left + w * 0.12f, dst.top + h * 0.10f, dst.right - w * 0.12f, dst.bottom - h * 0.10f)
+            c.drawOval(rect2, fill)
+            fill.color = withAlpha(0xFF1B1B3A.toInt(), a)
+            c.drawCircle(dst.centerX(), dst.centerY(), w * 0.2f, fill)
+        }
+    }
+
+    private val rect2 = RectF()
 }

@@ -226,6 +226,7 @@ object I18n {
         "tt.paimon" to r("Paimon Trail", "Paimon Trail", "Paimon Trail", "Paimon Trail", "Paimon Trail"),
         "tt.rasengan" to r("Rasengan", "Rasengan", "Rasengan", "Rasengan", "Rasengan"),
         "tt.gomu" to r("Gomu Gomu no Python", "Gomu Gomu no Python", "Gomu Gomu no Python", "Gomu Gomu no Python", "Gomu Gomu no Python"),
+        "tt.yugioh" to r("Yu-Gi-Oh! Card Trail", "Yu-Gi-Oh! Card Trail", "Yu-Gi-Oh! Card Trail", "Yu-Gi-Oh! Card Trail", "Yu-Gi-Oh! Card Trail"),
         "tt.jellyfish" to r("Namida Jelly", "Namida Jelly", "Namida Jelly", "Namida Jelly", "Namida Jelly"),
         "upd.title" to r("Pembaruan", "Pembaruan", "アップデート", "Appudēto", "Updates"),
         "upd.current" to r("Versi terpasang v{0}", "Versi kapasang v{0}", "インストール済み v{0}", "Insutōru zumi v{0}", "Installed version v{0}"),
