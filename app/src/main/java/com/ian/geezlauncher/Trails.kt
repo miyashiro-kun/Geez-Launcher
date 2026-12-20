@@ -4865,7 +4865,7 @@ class JellyfishTrail(d: Float) : Trail(d) {
  *
  * Seluruh asap, lengan, dan kepalan memakai CEL SHADING ala anime (setara Blender: Diffuse BSDF -> Shader to RGB ->
  * Color Ramp konstan): pita warna datar bertepi tegas menurut arah cahaya kiri-atas; lengan dan kepalan
- * hitam -> marun -> marun terang -> putih, asap berupa siluet awan bebas (putih + bayangan lavender, bukan bola). Hanya ada angin sabit dan awan di pangkal lengan
+ * hitam -> marun -> marun terang -> putih, asap berupa awan bebas/abstrak beranimasi (kontur bergerigi, lidah berujung kait, garis bayangan lavender; bukan bola). Hanya ada angin sabit dan awan di pangkal lengan
  * (tetesan yang ekornya bergoyang menjauhi gesture); tidak ada asap di sepanjang lengan.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
@@ -5049,16 +5049,17 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             val grow = 1f + 1.0f * p                                        // kepulan mengembang
             val nx = -b.fy
             val ny = b.fx
-            for (k in b.pa.indices) {
+            val nn = b.pa.size
+            for (k in 0 until nn) {
                 val pk = ((reveal - b.pf[k]) / 0.25f).coerceIn(0f, 1f)
-                if (pk <= 0.01f) continue
                 val a = b.pa[k] + b.pdA[k] * t
                 val l = (b.pl[k] + b.pdL[k] * t) * (1f + 0.3f * p)
-                val rr = b.pr[k] * grow * (al * pk).coerceIn(0f, 1f).pow(0.6f)
-                if (rr < 0.6f * d) continue
-                queueLump(b.x + b.fx * a + nx * l, b.y + b.fy * a + ny * l, rr * (0.85f + 0.3f * ((k * 7) % 5) / 4f), rr, k * 37f, 0f, 0f, 0f, 0f)
+                cwx[k] = b.x + b.fx * a + nx * l
+                cwy[k] = b.y + b.fy * a + ny * l
+                cwr[k] = b.pr[k] * grow * (al * pk).coerceIn(0f, 1f).pow(0.6f)     // memudar dengan mengecil
             }
-            flushSmoke(c)
+            buildCrescent(nn, b.fx, b.fy, b.age * 0.001f)
+            flushCloud(c, cwx[nn / 2], cwy[nn / 2], cwr[nn / 2], 1f, 0.40f)
             i--
         }
     }
@@ -5457,68 +5458,218 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         }
     }
 
+    // ════════════════ AWAN BEBAS (abstrak) ala referensi anime ════════════════
+    // Bukan bola/elips: kontur dibangun dari busur gembung yang bertemu di sudut tajam (cusp) seperti awan kartun, ditambah
+    // gelembung-gelembung yang berputar mengitari, lidah asap melengkung berujung kait, dan garis bayangan lavender di
+    // dalamnya. Semua parameternya digerakkan waktu, sehingga bentuknya terus berubah (tidak pernah sama dua kali).
+    private val bodyP = Array(8) { Path() }
+    private val wispP = Array(6) { Path() }
+    private val slivP = Array(4) { Path() }
+    private var bodyN = 0
+    private var wispN = 0
+    private var slivN = 0
+    private val tpx = FloatArray(16); private val tpy = FloatArray(16)
+    private val tpa = FloatArray(17); private val tpr = FloatArray(16)
+    private val spx = FloatArray(12); private val spy = FloatArray(12); private val shw = FloatArray(12)
+    private val wnx2 = FloatArray(12); private val wny2 = FloatArray(12)
+    private val cwx = FloatArray(16); private val cwy = FloatArray(16); private val cwr = FloatArray(16)
+    private val kw1 = FloatArray(16); private val kw2 = FloatArray(16)
+    private val exA = FloatArray(16); private val eyA = FloatArray(16); private val ixA = FloatArray(16); private val iyA = FloatArray(16)
+
+    /** Kontur awan bulat bergerigi: [n] titik cusp mengelilingi ([cx],[cy]); antar titik berupa busur gembung yang berdenyut. */
+    private fun scallop(cx: Float, cy: Float, r: Float, n: Int, phase: Float, t: Float, seed: Float, bump: Float) {
+        if (bodyN >= bodyP.size || r < 1f) return
+        val p = bodyP[bodyN++]; p.reset()
+        val step = tauF / n
+        for (i in 0 until n) {
+            tpa[i] = phase + i * step + 0.25f * step * sin(seed * 3.1f + i * 1.7f + t * 0.9f)
+            tpr[i] = r * (0.80f + 0.20f * sin(seed + i * 2.3f + t * 1.3f))
+            tpx[i] = cx + kotlin.math.cos(tpa[i]) * tpr[i]
+            tpy[i] = cy + sin(tpa[i]) * tpr[i]
+        }
+        tpa[n] = tpa[0] + tauF
+        p.moveTo(tpx[0], tpy[0])
+        for (i in 0 until n) {
+            val j = if (i + 1 < n) i + 1 else 0
+            val am = (tpa[i] + tpa[i + 1]) * 0.5f
+            val rm = (tpr[i] + tpr[j]) * 0.5f * (1f + bump * (0.8f + 0.4f * sin(seed * 1.7f + i * 1.9f + t * 1.6f)))
+            p.quadTo(cx + kotlin.math.cos(am) * rm, cy + sin(am) * rm, tpx[j], tpy[j])
+        }
+        p.close()
+    }
+
+    /** Lidah asap melengkung berujung kait: dari ([x],[y]) ke arah ([dx],[dy]) sepanjang [len]; lebar [w] di pangkal meruncing ke ujung. */
+    private fun wisp(x: Float, y: Float, dx: Float, dy: Float, len: Float, w: Float, t: Float, seed: Float, hook: Float) {
+        if (wispN >= wispP.size || len < 2f * d) return
+        val p = wispP[wispN++]; p.reset()
+        val px = -dy
+        val py = dx
+        val m = 9
+        for (i in 0..m) {
+            val s = i / m.toFloat()
+            val sway = sin(t * 3f - s * 4f + seed) * 0.22f * len * s           // gelombang merambat ke ujung
+            val curl = hook * len * 0.42f * s * s * s                          // ujungnya melengkung seperti kait
+            spx[i] = x + dx * len * s + px * (sway + curl)
+            spy[i] = y + dy * len * s + py * (sway + curl)
+            shw[i] = w * (1f - s).pow(1.15f)
+        }
+        for (i in 0..m) {
+            val i0 = max(0, i - 1); val i1 = min(m, i + 1)
+            var tx = spx[i1] - spx[i0]; var ty = spy[i1] - spy[i0]
+            val l = hypot(tx, ty)
+            if (l > 0f) { tx /= l; ty /= l }
+            wnx2[i] = -ty; wny2[i] = tx
+        }
+        p.moveTo(spx[0] + wnx2[0] * shw[0], spy[0] + wny2[0] * shw[0])
+        for (i in 1..m) p.lineTo(spx[i] + wnx2[i] * shw[i], spy[i] + wny2[i] * shw[i])
+        for (i in m downTo 0) p.lineTo(spx[i] - wnx2[i] * shw[i], spy[i] - wny2[i] * shw[i])
+        p.close()
+    }
+
+    /** Garis bayangan lavender di dalam awan: sabit tipis (runcing di kedua ujung) sepanjang busur radius [rho]. */
+    private fun sliver(cx: Float, cy: Float, rho: Float, ang: Float, span: Float, wd: Float) {
+        if (slivN >= slivP.size) return
+        val p = slivP[slivN++]; p.reset()
+        val n = 8
+        for (i in 0..n) {
+            val u = i / n.toFloat()
+            val a = ang + span * (u - 0.5f)
+            val h = wd * sin(u * 3.1416f)
+            val x = cx + kotlin.math.cos(a) * (rho + h)
+            val y = cy + sin(a) * (rho + h)
+            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+        }
+        for (i in n downTo 0) {
+            val u = i / n.toFloat()
+            val a = ang + span * (u - 0.5f)
+            val h = wd * sin(u * 3.1416f)
+            p.lineTo(cx + kotlin.math.cos(a) * (rho - h), cy + sin(a) * (rho - h))
+        }
+        p.close()
+    }
+
+    /**
+     * Susun satu awan bebas di ([cx],[cy]) berjari-jari [r]: badan utama + 3 gelembung yang berputar + satelit kecil +
+     * [wispLen] x 3 lidah asap ke arah ([bx],[by]) + 2 garis bayangan di dalam. [wispLen] = 0: tanpa lidah/satelit.
+     */
+    private fun buildCloud(cx: Float, cy: Float, r: Float, t: Float, seed: Float, bx: Float, by: Float, wispLen: Float) {
+        scallop(cx, cy, r, 9, seed + t * 0.35f, t, seed, 0.7f)
+        for (k in 0..2) {
+            val ak = seed * 2f + k * 2.1f + 0.6f * sin(t * (0.7f + 0.2f * k) + k)
+            val dist = r * (0.72f + 0.12f * k)
+            val rk = r * (0.62f - 0.08f * k)
+            scallop(cx + kotlin.math.cos(ak) * dist, cy + sin(ak) * dist, rk, 7 - k, seed + k + t * (0.5f - 0.2f * k), t, seed + k * 1.7f, 0.7f)
+        }
+        // garis bayangan di sisi yang menjauhi cahaya (kanan-bawah), bergoyang pelan
+        for (k in 0..1) {
+            sliver(cx, cy, r * (0.50f + 0.12f * k), 0.9f + k * 0.8f + 0.3f * sin(t * 0.8f + k * 2f), 1.1f - 0.25f * k, 0.07f * r)
+        }
+        if (wispLen > 0f) {
+            val px = -by
+            val py = bx
+            // satelit kecil yang lepas dan bergoyang di belakang
+            val sw = sin(t * 1.1f)
+            scallop(cx + bx * r * (1.9f + 0.3f * sw) + px * r * 0.5f * sin(t * 0.9f), cy + by * r * (1.9f + 0.3f * sw) + py * r * 0.5f * sin(t * 0.9f),
+                r * 0.22f, 5, seed + t, t, seed + 5f, 0.6f)
+            for (w in 0..2) {
+                val sp = (w - 1) * 0.5f
+                val cs = kotlin.math.cos(sp)
+                val sn = sin(sp)
+                val dx = bx * cs - by * sn
+                val dy = bx * sn + by * cs
+                val len = r * wispLen * (1.5f + 0.4f * w) * (0.8f + 0.25f * sin(t * 2.1f + w * 1.9f))
+                wisp(cx + dx * r * 0.6f, cy + dy * r * 0.6f, dx, dy, len, r * 0.32f, t, seed + w * 2f, if (w == 1) 1f else -1f)
+            }
+        }
+    }
+
+    /** Sabit angin: sisi luar (cembung, menghadap belakang) bergerigi, sisi dalam halus, ujung runcing dengan lidah melengkung. */
+    private fun buildCrescent(n: Int, fx: Float, fy: Float, t: Float) {
+        if (bodyN >= bodyP.size || n < 3) return
+        // normal sisi luar; arah dipilih sekali dari titik tengah supaya konsisten sampai ke ujung
+        var s0 = 1f
+        for (k in 0 until n) {
+            val k0 = max(0, k - 1); val k1 = min(n - 1, k + 1)
+            var tx = cwx[k1] - cwx[k0]; var ty = cwy[k1] - cwy[k0]
+            val l = hypot(tx, ty)
+            if (l > 0f) { tx /= l; ty /= l }
+            kw1[k] = -ty; kw2[k] = tx
+            if (k == n / 2) s0 = if (kw1[k] * -fx + kw2[k] * -fy >= 0f) 1f else -1f
+        }
+        for (k in 0 until n) {
+            kw1[k] *= s0; kw2[k] *= s0
+            exA[k] = cwx[k] + kw1[k] * cwr[k]; eyA[k] = cwy[k] + kw2[k] * cwr[k]
+            ixA[k] = cwx[k] - kw1[k] * cwr[k] * 0.9f; iyA[k] = cwy[k] - kw2[k] * cwr[k] * 0.9f
+        }
+        val p = bodyP[bodyN++]; p.reset()
+        p.moveTo(exA[0], eyA[0])
+        for (k in 0 until n - 1) {
+            val bump = (cwr[k] + cwr[k + 1]) * 0.5f * 0.9f * (0.6f + 0.4f * sin(k * 2.1f + t * 8f))
+            p.quadTo((exA[k] + exA[k + 1]) * 0.5f + (kw1[k] + kw1[k + 1]) * 0.5f * bump,
+                (eyA[k] + eyA[k + 1]) * 0.5f + (kw2[k] + kw2[k + 1]) * 0.5f * bump, exA[k + 1], eyA[k + 1])
+        }
+        p.lineTo(ixA[n - 1], iyA[n - 1])
+        for (k in n - 1 downTo 1) p.quadTo(ixA[k], iyA[k], (ixA[k] + ixA[k - 1]) * 0.5f, (iyA[k] + iyA[k - 1]) * 0.5f)
+        p.lineTo(ixA[0], iyA[0])
+        p.close()
+        // lidah di kedua ujung, melengkung ke belakang
+        val fac = (cwr[n / 2] / (11f * d)).coerceIn(0f, 1.2f)
+        for (e in 0..1) {
+            val k = if (e == 0) 0 else n - 1
+            val rot = (e * 2 - 1) * 0.45f
+            val cs = kotlin.math.cos(rot); val sn = sin(rot)
+            val dx = -fx * cs + fy * sn
+            val dy = -fx * sn - fy * cs
+            wisp(cwx[k], cwy[k], dx, dy, 26f * d * fac * (0.7f + 0.3f * sin(t * 5f + e * 2f)), cwr[k] * 1.6f + 1.2f * d * fac, t, e * 3f, if (e == 0) 1f else -1f)
+        }
+    }
+
+    /**
+     * Gambar awan yang sudah disusun: siluet bayangan lavender, lalu siluet putih yang digeser ke arah cahaya (dan mengecil
+     * sebesar [scl] untuk badan) sehingga bayangan tersisa di tepi bawah-kanan; garis bayangan di dalam digambar terakhir.
+     */
+    private fun flushCloud(c: Canvas, gx: Float, gy: Float, size: Float, scl: Float, off: Float) {
+        fill.color = smokeSh
+        for (i in 0 until bodyN) c.drawPath(bodyP[i], fill)
+        for (i in 0 until wispN) c.drawPath(wispP[i], fill)
+        val m = off * size
+        fill.color = smokeLit
+        c.save()
+        c.translate(gx + lightX * m, gy + lightY * m); c.scale(scl, scl); c.translate(-gx, -gy)
+        for (i in 0 until bodyN) c.drawPath(bodyP[i], fill)
+        c.restore()
+        c.save()
+        c.translate(lightX * m * 0.5f, lightY * m * 0.5f)
+        for (i in 0 until wispN) c.drawPath(wispP[i], fill)
+        c.restore()
+        fill.color = smokeSh
+        for (i in 0 until slivN) c.drawPath(slivP[i], fill)
+        bodyN = 0; wispN = 0; slivN = 0
+    }
+
     /**
      * Awan kabut di titik awal. [front] = false: lapisan di BAWAH lengan; true: lapisan di ATAS lengan yang menutupi ujung
-     * (pangkal) lengan.
-     *
-     * Lapisan bawah berbentuk TETESAN AIR yang ekornya menghadap BERLAWANAN arah gesture (menjauhi lengan). Ekornya
-     * bergoyang seperti gelombang yang merambat ke ujung, panjangnya naik-turun, dan ujungnya menyentak bergantian, jadi
-     * bentuknya terus berubah dan tidak selalu seperti tetesan.
+     * (pangkal) lengan. Lapisan bawah punya lidah asap yang bergoyang menjauhi gesture (berlawanan arah lengan).
      */
     private fun drawCloud(c: Canvas, x0: Float, y0: Float, deg: Float, now: Long, a: Float, front: Boolean) {
         val rad = Math.toRadians(deg.toDouble())
         val fx = kotlin.math.cos(rad).toFloat()            // arah lengan di pangkal (searah gesture)
         val fy = sin(rad).toFloat()
+        val t = now * 0.001f
         if (!front) {
             val cx = x0 - fx * 5f * d                       // sedikit ke belakang supaya lengan menjulur keluar dari awan
             val cy = y0 - fy * 5f * d
             val sz = (1.6f * a).coerceIn(0f, 1f).pow(0.6f)
-            val sc = backScale
-            // kepala tetesan (dikecilkan)
-            for (k in 0 until nBack) {
-                val t = now * 0.0016f * (1f + k * 0.13f) + cbp[k]
-                val rr = cbr[k] * d * sc * (1f + 0.08f * sin(now * 0.003f + k)) * sz
-                queueLump(cx + (cbx[k] * sc + 3f * sin(t)) * d, cy + (cby[k] * sc + 3f * kotlin.math.cos(t)) * d,
-                    rr * (0.85f + 0.25f * sin(cbp[k] * 3f)), rr, cbp[k] * 57.3f + t * 20f, 0f, 0f, 0f, 0f)
-            }
-            // ekor tetesan: menjauhi gesture, bergoyang
-            val bx = -fx
-            val by = -fy
-            val px = -by
-            val py = bx
-            val headR = 10f * d * sz
-            val tailL = (58f + 16f * sin(now * 0.0031f) + 9f * sin(now * 0.0077f + 1f)) * d * sz
-            val ph = now * 0.0062f
-            val m = 8
-            val bdeg = Math.toDegrees(kotlin.math.atan2(by.toDouble(), bx.toDouble())).toFloat()
-            var tipX = cx
-            var tipY = cy
-            var tipR = headR
-            for (j in 1..m) {
-                val s = j / m.toFloat()
-                val along = headR * 0.7f + s * tailL
-                // gelombang merambat ke ujung (dua harmonik), makin besar di ujung
-                val wig = (sin(ph - s * 5.5f) + 0.5f * sin(now * 0.0105f - s * 9f + 1.3f)) * 6.5f * d * s * sz
-                val rj = headR * (1f - s).pow(0.85f) + 0.6f * d
-                val lx = cx + bx * along + px * wig
-                val ly = cy + by * along + py * wig
-                queueLump(lx, ly, rj * (0.9f + 0.2f * sin(j * 2.3f)), rj, bdeg + j * 13f, 0f, 0f, 0f, 0f)
-                tipX = lx; tipY = ly; tipR = rj
-            }
-            // ujung runcing yang menyentak ke kiri-kanan bergantian
-            val flick = sin(ph * 1.3f)
-            queueLump(tipX, tipY, tipR, tipR, bdeg, headR * 1.1f, bx + px * 0.5f * flick, by + py * 0.5f * flick, if (flick > 0f) 1f else -1f)
-            flushSmoke(c)
+            val r = 20f * d * backScale * sz
+            buildCloud(cx, cy, r, t, 1.3f, -fx, -fy, 1.6f)
+            flushCloud(c, cx, cy, r, 0.9f, 0.14f)
         } else {
-            val sz = (0.48f * frontBoost * a).coerceIn(0f, 1f).pow(0.6f)
-            for (k in 0 until nFront) {
-                val t = now * 0.0021f + cfp[k]
-                val rr = cfr[k] * d * sz
-                // sedikit digeser ke depan supaya ujung lengan benar-benar tertutup
-                queueLump(x0 + fx * 3f * d + (cfx[k] + 3f * sin(t)) * d, y0 + fy * 3f * d + (cfy[k] + 3f * kotlin.math.cos(t)) * d,
-                    rr * (0.85f + 0.25f * sin(cfp[k] * 3f)), rr, cfp[k] * 57.3f, 0f, 0f, 0f, 0f)
-            }
-            flushSmoke(c)
+            val sz = (1.3f * a).coerceIn(0f, 1f).pow(0.6f)
+            val r = 7f * d * frontBoost * sz
+            val cx = x0 + fx * 3f * d                       // sedikit ke depan supaya ujung lengan tertutup
+            val cy = y0 + fy * 3f * d
+            buildCloud(cx, cy, r, t, 4.1f, -fx, -fy, 0f)
+            flushCloud(c, cx, cy, r, 0.9f, 0.14f)
         }
     }
 
