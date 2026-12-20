@@ -73,7 +73,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin putih bergerigi pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4877,6 +4877,29 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var burstDone = true
     private val tauF = 6.2831855f
 
+    // ── angin pecah (efek menembus kecepatan suara): goresan putih bergerigi berbentuk sayap "V" di kiri-kanan lengan,
+    //    muncul di ujung lengan tiap beberapa jarak (setelah jari mulai digeser), lalu terhempas ke belakang
+    //    (berlawanan arah gesture) sambil melebar dan memudar.
+    //    Koordinat lokal tiap sayap: (a, l) = (searah gesture, melintang lengan); a negatif = ke belakang.
+    private class Wind(
+        var x: Float, var y: Float, val fx: Float, val fy: Float, var vel: Float, val life: Float,
+        val polys: Array<FloatArray>, val polyA: FloatArray, val streaks: FloatArray
+    ) { var age = 0f }
+
+    private val winds = ArrayList<Wind>()
+    private var wdx = 0f                  // arah gesture (smoothed)
+    private var wdy = -1f
+    private var windDist = 0f             // jarak tempuh sejak angin terakhir muncul
+    private var windGap = 0f              // jarak sampai angin berikutnya (diacak tiap kali)
+    private var windMoved = 0f            // total jarak geser sejak sentuhan
+    private var windSpeed = 0f            // kecepatan jari (dp/ms), memengaruhi ukuran angin
+    private var firstT = 0L
+    private var lastT = 0L
+    private var armAge = 0f               // detik sejak sentuhan (petir lengan baru muncul pelan-pelan)
+    private val windPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.MITER; strokeMiter = 5f
+    }
+
     private val maxN = 1500
     private val sx = FloatArray(maxN)
     private val sy = FloatArray(maxN)
@@ -4923,9 +4946,130 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var fistDeg = 0f
 
     override fun onAdd(x: Float, y: Float, t: Long, first: Boolean) {
-        if (first) { lastX = x; lastY = y; puffDist = 0f; burstDone = false; return }
-        puffDist += hypot(x - lastX, y - lastY); lastX = x; lastY = y
+        if (first) {
+            lastX = x; lastY = y; puffDist = 0f; burstDone = false
+            lastT = t; firstT = t; windDist = 0f; windMoved = 0f; windSpeed = 0f
+            armBolts.clear()
+            windGap = (60f + rnd() * 40f) * d          // angin pertama muncul lebih cepat
+            wdx = 0f; wdy = -1f
+            armAge = 0f
+            return
+        }
+        val dx = x - lastX
+        val dy = y - lastY
+        val step = hypot(dx, dy)
+        val dtMs = max(1L, t - lastT).toFloat()
+        lastT = t
+        if (step > 0.6f * d) {
+            wdx = wdx * 0.5f + dx / step * 0.5f
+            wdy = wdy * 0.5f + dy / step * 0.5f
+            val l = hypot(wdx, wdy)
+            if (l > 0.001f) { wdx /= l; wdy /= l }
+            windSpeed += (step / dtMs / d - windSpeed) * 0.3f
+        }
+        puffDist += step; lastX = x; lastY = y
         if (puffDist >= 20f * d) { puffDist = 0f; spawnPuff(x, y, 1f) }
+
+        // angin pecah: baru muncul beberapa saat setelah jari mulai digeser, lalu berulang dengan jarak acak
+        windMoved += step
+        if (t - firstT >= 220L && windMoved >= 40f * d) {
+            windDist += step
+            if (windDist >= windGap) {
+                windDist = 0f
+                windGap = (95f + rnd() * 85f) * d
+                spawnWind(x, y)
+            }
+        }
+    }
+
+    /** Satu sayap angin: zig-zag bergerigi dari pangkal (di lengan) keluar ke samping, makin ke ujung makin melengkung ke belakang. */
+    private fun wing(sg: Float, w: Float): FloatArray {
+        val n = 15
+        val o = FloatArray((n + 1) * 2)
+        for (i in 0..n) {
+            val u = i / n.toFloat()
+            var a = -w * 0.30f * u.pow(1.5f)
+            var l = w * u
+            if (i > 0) {
+                l += (rnd() - 0.5f) * w / n * 0.7f
+                // gigi gergaji: titik ganjil menusuk ke belakang, titik genap sedikit maju
+                a += if (i % 2 == 1) -(3f + rnd() * 9f) * d * (0.35f + 0.65f * u)
+                     else rnd() * 2.5f * d * (1f - 0.5f * u)
+                if (i == n) a -= (6f + rnd() * 10f) * d          // ujung sayap runcing panjang
+            }
+            o[i * 2] = a
+            o[i * 2 + 1] = sg * l
+        }
+        return o
+    }
+
+    private fun spawnWind(x: Float, y: Float) {
+        if (winds.size >= 9) winds.removeAt(0)
+        val sc = 0.8f + 0.45f * (windSpeed / 1.6f).coerceIn(0f, 1f)      // makin cepat makin lebar
+        val w = (44f + rnd() * 22f) * d * sc
+        val polys = arrayOf(wing(1f, w), wing(-1f, w), wing(1f, w * 0.6f), wing(-1f, w * 0.6f))
+        val pa = floatArrayOf(1f, 1f, 0.65f, 0.65f)
+        val st = FloatArray(9)                                            // 3 garis angin tipis: (lateral, mulai, panjang)
+        for (k in 0 until 3) {
+            val sg = if (k % 2 == 0) 1f else -1f
+            st[k * 3] = sg * (5f + rnd() * 24f) * d
+            st[k * 3 + 1] = -(2f + rnd() * 14f) * d
+            st[k * 3 + 2] = (20f + rnd() * 30f) * d
+        }
+        winds.add(Wind(x - wdx * 8f * d, y - wdy * 8f * d, wdx, wdy,
+            (110f + rnd() * 80f) * d, 650f + rnd() * 350f, polys, pa, st))
+    }
+
+    private fun drawWinds(c: Canvas, dt: Long) {
+        val sec = dt / 1000f
+        var i = winds.size - 1
+        while (i >= 0) {
+            val b = winds[i]
+            b.age += dt
+            if (b.age >= b.life) { winds.removeAt(i); i--; continue }
+            // terhempas ke belakang (berlawanan arah gesture), melambat
+            b.x -= b.fx * b.vel * sec
+            b.y -= b.fy * b.vel * sec
+            b.vel *= (1f - 1.6f * sec).coerceAtLeast(0f)
+            val p = b.age / b.life
+            val al = min(1f, b.age / 70f) * (1f - p).pow(1.3f)
+            val reveal = (b.age / 150f).coerceIn(0f, 1f)                  // sayap tergores dari pangkal ke ujung
+            val spread = 1f + 0.45f * (1f - (1f - p) * (1f - p))          // melebar saat menjauh
+            val nx = -b.fy
+            val ny = b.fx
+            for (q in 0 until 4) {
+                val pts = b.polys[q]
+                val cnt = pts.size / 2
+                val vis = max(2, (cnt * reveal).toInt())
+                path.rewind()
+                for (k in 0 until vis) {
+                    val a = pts[k * 2]
+                    val l = pts[k * 2 + 1] * spread
+                    val wx = b.x + b.fx * a + nx * l
+                    val wy = b.y + b.fy * a + ny * l
+                    if (k == 0) path.moveTo(wx, wy) else path.lineTo(wx, wy)
+                }
+                windPaint.strokeWidth = 4.5f * d
+                windPaint.color = withAlpha(0xFFBFD8FF.toInt(), 0.18f * al * b.polyA[q])
+                c.drawPath(path, windPaint)
+                windPaint.strokeWidth = 1.5f * d
+                windPaint.color = withAlpha(Color.WHITE, 0.95f * al * b.polyA[q])
+                c.drawPath(path, windPaint)
+            }
+            // garis angin tipis yang memanjang ke belakang
+            windPaint.strokeWidth = 1.1f * d
+            windPaint.color = withAlpha(Color.WHITE, 0.75f * al)
+            for (k in 0 until 3) {
+                val l = b.streaks[k * 3] * spread
+                val a0 = b.streaks[k * 3 + 1]
+                val sl = b.streaks[k * 3 + 2] * (0.35f + 0.65f * reveal)
+                c.drawLine(
+                    b.x + b.fx * a0 + nx * l, b.y + b.fy * a0 + ny * l,
+                    b.x + b.fx * (a0 - sl) + nx * l, b.y + b.fy * (a0 - sl) + ny * l, windPaint
+                )
+            }
+            i--
+        }
     }
 
     private fun spawnPuff(x: Float, y: Float, k: Float) {
@@ -4988,22 +5132,67 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             val b = bolts[m]
             b.age += dt
             if (b.age >= b.life) { bolts.removeAt(m); m--; continue }
-            val al = 1f - b.age / b.life
-            val h = 2.6f * d * b.w
-            boltPath(b, h * 2.0f); fill.color = withAlpha(0xFFFF2A44.toInt(), 0.26f * al); c.drawPath(path, fill)
-            boltPath(b, h)
-            if (b.dark) {
-                fill.color = withAlpha(0xFF2B0710.toInt(), al); c.drawPath(path, fill)
-                line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 1.2f * d; c.drawPath(path, line)
-            } else {
-                fill.color = withAlpha(0xFFE0102C.toInt(), al); c.drawPath(path, fill)
-                boltPath(b, h * 0.38f); fill.color = withAlpha(0xFFFF9AA8.toInt(), al); c.drawPath(path, fill)
-            }
+            drawBolt(c, b, 1f - b.age / b.life)
             m--
         }
     }
 
-    override fun hasLive() = puffs.isNotEmpty() || bolts.isNotEmpty()
+    /** Gambar satu petir (merah di kepalan, hitam-marun berpinggir merah di lengan). */
+    private fun drawBolt(c: Canvas, b: Bolt, al: Float) {
+        val h = 2.6f * d * b.w
+        boltPath(b, h * 2.0f); fill.color = withAlpha(0xFFFF2A44.toInt(), 0.26f * al); c.drawPath(path, fill)
+        boltPath(b, h)
+        if (b.dark) {
+            fill.color = withAlpha(0xFF2B0710.toInt(), al); c.drawPath(path, fill)
+            line.color = withAlpha(0xFFE0102C.toInt(), al); line.strokeWidth = 1.2f * d; c.drawPath(path, line)
+        } else {
+            fill.color = withAlpha(0xFFE0102C.toInt(), al); c.drawPath(path, fill)
+            boltPath(b, h * 0.38f); fill.color = withAlpha(0xFFFF9AA8.toInt(), al); c.drawPath(path, fill)
+        }
+    }
+
+    // ── petir panjang di sekitar lengan: SELALU berpangkal di tinju (ujung yang menghadap touch) dan menjalar ke belakang
+    //    menyusuri lengan (ujung lainnya menghadap berlawanan arah gesture), seolah petir berasal dari ujung.
+    //    Titiknya dihitung ulang tiap frame dari bentuk lengan, jadi pangkalnya tetap menempel di tinju walau jari bergerak.
+    private class ArmBolt(val side: Float, val base: Float, val jit: FloatArray, val back: Int, val life: Float, val w: Float) { var age = 0f }
+    private val armBolts = ArrayList<ArmBolt>()
+    private var curN = 0                  // jumlah titik lengan pada frame ini
+    private var curR0 = 0f                // jari-jari lengan pada frame ini
+
+    private fun spawnArmBolt() {
+        if (armBolts.size >= 8) return
+        val segs = ((62f + rnd() * 78f) / 5.5f).toInt().coerceIn(10, 28)      // panjang ±62..140dp, tidak ada yang pendek
+        val jit = FloatArray(segs + 1) { (rnd() - 0.5f) * 2.6f * curR0 }      // zig-zag melintang lengan
+        armBolts.add(ArmBolt(if (rnd() < 0.5f) 1f else -1f, curR0 * (1.5f + rnd() * 1.8f), jit,
+            (rnd() * 3f).toInt(), 240f + rnd() * 160f, 1f))
+    }
+
+    private fun drawArmBolts(c: Canvas, dt: Long) {
+        if (strokes.isEmpty() || curN < 6) { armBolts.clear(); return }
+        var q = armBolts.size - 1
+        while (q >= 0) {
+            val a = armBolts[q]
+            a.age += dt
+            if (a.age >= a.life) { armBolts.removeAt(q); q--; continue }
+            val i0 = curN - 1 - a.back
+            val avail = min(a.jit.size - 1, i0)
+            if (avail < 3) { q--; continue }
+            val grow = (a.age / 70f).coerceIn(0f, 1f)                          // menjalar dari tinju ke belakang
+            val segs = max(3, (avail * grow).toInt())
+            val px = FloatArray(segs + 1)
+            val py = FloatArray(segs + 1)
+            for (k in 0..segs) {
+                val i = i0 - k
+                val lat = a.side * a.base * (1f + 0.5f * k / avail) + a.jit[k]
+                px[k] = sx[i] + tx[i] * lat
+                py[k] = sy[i] + ty[i] * lat
+            }
+            drawBolt(c, Bolt(px, py, a.life, a.w, true), (1f - a.age / a.life).coerceAtLeast(0f))
+            q--
+        }
+    }
+
+    override fun hasLive() = puffs.isNotEmpty() || bolts.isNotEmpty() || winds.isNotEmpty()
 
     /** Ambil ulang goresan dengan jarak tetap [step] antar titik (titik terakhir tepat di jari); isi sx/sy, kembalikan jumlahnya. */
     private fun resample(p: ArrayList<Pt>): Int {
@@ -5047,6 +5236,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     override fun render(c: Canvas, now: Long, dt: Long) {
         val sec = dt / 1000f
         curSec = sec
+        if (releasedAt < 0L && strokes.isNotEmpty()) armAge += sec
 
         // asap
         var m = puffs.size - 1
@@ -5101,7 +5291,9 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             }
         }
 
+        drawWinds(c, dt)
         drawBolts(c, dt)
+        drawArmBolts(c, dt)
     }
 
     private fun drawArm(c: Canvas, p: ArrayList<Pt>, frac: Float, now: Long) {
@@ -5146,16 +5338,15 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         val ca = if (releasedAt >= 0L) fade(now) else 1f           // asap memudar bersama lengan yang menyentak balik
         fistX = sx[n - 1]; fistY = sy[n - 1]; fistDeg = fdeg; hasFist = true
 
-        // petir hitam-marun menyambar keluar dari sekitar lengan karena kekuatan haki
+        // petir hitam-marun panjang di sekitar lengan (berpangkal di tinju, menjalar ke belakang)
+        curN = n; curR0 = r0
         if (releasedAt < 0L && n >= 6) {
-            armBoltAcc += 14f * curSec
+            // petir hitam-merah di lengan: tidak langsung muncul (tunda ~0,6 dtk, lalu naik pelan) dan jauh lebih jarang
+            val boltRamp = ((armAge - 0.6f) / 1.5f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            armBoltAcc += 4.5f * curSec * boltRamp
             while (armBoltAcc >= 1f) {
                 armBoltAcc -= 1f
-                val i = ((0.12f + 0.88f * rnd()) * (n - 1)).toInt().coerceIn(0, n - 1)
-                val sg = if (rnd() < 0.5f) 1f else -1f
-                val nxv = tx[i] * sg; val nyv = ty[i] * sg
-                val ang = kotlin.math.atan2(nyv, nxv) + (rnd() - 0.5f) * 1.2f
-                spawnBolt(sx[i] + nxv * r0 * 1.1f, sy[i] + nyv * r0 * 1.1f, ang, (12f + rnd() * 16f) * d, 0.9f, false, true)
+                spawnArmBolt()
             }
         }
 
