@@ -73,7 +73,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     PAIMON("paimon", "Paimon Trail", "Partikel rasi bintang ala Paimon: titik biru-putih bercahaya saling terhubung garis tipis di belakang jarimu, dihiasi kilau bintang dan debu cahaya yang melayang lalu padam. Saat jari dilepas terdengar suara \"ehe\"."),
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
-    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: lengan baju merah di titik awal, kepalan di ujung jari, asap putih mengepul di sekitarnya, lalu menyentak balik seperti karet saat jari dilepas.");
+    GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: keluar dari awan kabut dengan cincin kabut melingkar di pangkalnya, kepalan di ujung jari, lalu menyentak balik seperti karet saat jari dilepas.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -4856,10 +4856,11 @@ class JellyfishTrail(d: Float) : Trail(d) {
 
 /**
  * Gomu Gomu no Python: lengan karet yang memanjang menyusuri goresan jari, berkelok-kelok seperti ular.
- * Lengan baju merah mengembang di titik awal, lengan marun kehitaman yang mengilap (garis tepi hitam, pantulan merah,
- * dan kilau putih terputus-putus ala karet yang mengeras) mengikuti seluruh goresan dan makin menipis seiring makin
- * panjang (meregang), dan kepalan tangan ada di ujung jari. Asap putih lembut mengepul sepanjang lengan dan kepalan. Saat jari dilepas, kepalan menghantam (cincin kejut
- * dan garis pukulan) lalu lengan menyentak balik ke titik awal seperti karet yang dilepas.
+ * Lengan marun kehitaman yang mengilap (garis tepi hitam, pantulan merah, kilau putih terputus-putus) keluar dari
+ * awan kabut putih di titik awal, dengan cincin kabut melingkari pangkalnya (seperti kabut melingkar di leher) dan
+ * satu lagi di pergelangan; lengan makin menipis seiring makin panjang (meregang) dan kepalan ada di ujung jari.
+ * Kepulan asap muncul di luar lengan, tidak di atasnya. Saat jari dilepas muncul efek hantaman gaya manga (ledakan
+ * bergerigi, garis kecepatan, titik halftone, serpihan bersudut tajam), lalu lengan menyentak balik ke dalam kabut.
  *
  * Semua digambar lewat kode; tidak ada gambar yang disalin.
  */
@@ -4876,7 +4877,27 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private var burstY = 0f
     private var burstBorn = -1L
     private var burstDone = true
-    private val burstMs = 480L
+    private val burstMs = 560L
+    private val tauF = 6.2831855f
+
+    // bentuk hantaman manga (diacak sekali tiap hantaman supaya stabil antar frame)
+    private val spikes = 22
+    private val spikeJ = FloatArray(spikes * 2)
+    private val spikeA = FloatArray(spikes * 2)
+    private val nShard = 16
+    private val shAng = FloatArray(nShard)
+    private val shSpd = FloatArray(nShard)
+    private val shSize = FloatArray(nShard)
+    private val shSpin = FloatArray(nShard)
+    private val nLine = 18
+    private val lnAng = FloatArray(nLine)
+    private val lnLen = FloatArray(nLine)
+
+    private fun initBurst() {
+        for (k in 0 until spikes * 2) { spikeJ[k] = 0.72f + rnd() * 0.5f; spikeA[k] = (rnd() - 0.5f) * 0.12f }
+        for (k in 0 until nShard) { shAng[k] = rnd() * tauF; shSpd[k] = 0.6f + rnd() * 0.9f; shSize[k] = 2.8f + rnd() * 4.5f; shSpin[k] = (rnd() - 0.5f) * 11f }
+        for (k in 0 until nLine) { lnAng[k] = k * tauF / nLine + (rnd() - 0.5f) * 0.2f; lnLen[k] = 0.6f + rnd() * 0.9f }
+    }
 
     private val maxN = 1500
     private val sx = FloatArray(maxN)
@@ -4889,24 +4910,11 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     private val skinShade = 0xFF14040A.toInt()     // hampir hitam
     private val skinHi = 0xFFEA3F5C.toInt()        // pantulan merah di sisi terang
     private val outline = 0xFF12030A.toInt()
-    private val red = 0xFFE5322D.toInt()
-    private val redDark = 0xFFA51616.toInt()
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
-    private val rimPath = Path()
     private val rect = RectF()
-
-    // kain lengan baju: gradasi melintang (gelap di tepi, terang di tengah) dan bayangan ke arah pangkal (koordinat lokal)
-    private val sleeveFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, -12f, 0f, 12f,
-            intArrayOf(0xFF7A0E12.toInt(), 0xFFE5322D.toInt(), 0xFFFF6B5C.toInt(), 0xFFE5322D.toInt(), 0xFF8E1010.toInt()),
-            floatArrayOf(0f, 0.28f, 0.42f, 0.70f, 1f), Shader.TileMode.CLAMP)
-    }
-    private val sleeveShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(-21f, 0f, -2f, 0f, intArrayOf(0x73000000, 0x00000000), null, Shader.TileMode.CLAMP)
-    }
 
     // asap: inti putih lembut + kabut kebiruan di sekelilingnya (gradasi dibuat sekali, radius 1)
     private val smokeCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -4935,10 +4943,11 @@ class GomuPythonTrail(d: Float) : Trail(d) {
     }
 
     /** Kepulan asap pelan yang naik dari titik di lengan. */
-    private fun spawnWisp(x: Float, y: Float) {
+    private fun spawnWisp(x: Float, y: Float, ox: Float, oy: Float) {
         if (puffs.size >= 90) return
         puffs.add(Puff(x + (rnd() - 0.5f) * 6f * d, y + (rnd() - 0.5f) * 6f * d,
-            (rnd() - 0.5f) * 16f * d, -(6f + rnd() * 16f) * d, 800f + rnd() * 800f, (6f + rnd() * 5f) * d))
+            ox * (6f + rnd() * 10f) * d + (rnd() - 0.5f) * 8f * d, oy * (6f + rnd() * 10f) * d - (4f + rnd() * 10f) * d,
+            900f + rnd() * 900f, (7f + rnd() * 6f) * d))
     }
 
     override fun hasLive() = puffs.isNotEmpty() || burstBorn >= 0L
@@ -5013,7 +5022,7 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         if (releasedAt >= 0L && !burstDone) {
             val last = strokes.lastOrNull()?.pts?.lastOrNull()
             if (last != null) {
-                burstX = last.x; burstY = last.y; burstBorn = now
+                burstX = last.x; burstY = last.y; burstBorn = now; initBurst()
                 for (i in 0 until 6) spawnPuff(last.x, last.y, 1.8f)
             }
             burstDone = true
@@ -5021,23 +5030,96 @@ class GomuPythonTrail(d: Float) : Trail(d) {
         val frac = if (releasedAt < 0L) 1f else { val e = 1f - fade(now); 1f - e * e }
         for (s in strokes) if (s.pts.isNotEmpty()) drawArm(c, s.pts, frac, now)
 
-        if (burstBorn >= 0L) {
-            val e = (now - burstBorn) / burstMs.toFloat()
-            if (e >= 1f) burstBorn = -1L else {
-                val a = 1f - e
-                line.strokeWidth = (4f * a + 0.8f) * d
-                line.color = withAlpha(Color.WHITE, 0.9f * a)
-                c.drawCircle(burstX, burstY, (8f + 38f * e) * d, line)
-                line.strokeWidth = 2.2f * d * a + 0.6f * d
-                line.color = withAlpha(0xFFFFF3B0.toInt(), 0.95f * a)
-                for (i in 0 until 12) {
-                    val ang = i * 0.5235988f + 0.2f
-                    val r0 = (12f + 26f * e) * d
-                    val r1 = r0 + (10f + 16f * a) * d
-                    c.drawLine(burstX + kotlin.math.cos(ang) * r0, burstY + sin(ang) * r0,
-                        burstX + kotlin.math.cos(ang) * r1, burstY + sin(ang) * r1, line)
-                }
+        drawBurst(c, now)
+    }
+
+    /**
+     * Hantaman gaya manga: kilat putih, garis kecepatan runcing, titik halftone, ledakan bergerigi (hitam-putih-kuning)
+     * yang membesar cepat, dan serpihan bersudut tajam yang berputar sambil terlempar.
+     */
+    private fun drawBurst(c: Canvas, now: Long) {
+        if (burstBorn < 0L) return
+        val e = (now - burstBorn) / burstMs.toFloat()
+        if (e >= 1f) { burstBorn = -1L; return }
+        val out = 1f - (1f - e) * (1f - e) * (1f - e)                 // membesar cepat lalu melambat
+        val fd = if (e < 0.55f) 1f else (1f - e) / 0.45f
+        val bx = burstX
+        val by = burstY
+        val rad = (12f + 44f * out) * d
+
+        // kilat putih sesaat
+        if (e < 0.22f) { fill.color = withAlpha(Color.WHITE, 0.85f * (1f - e / 0.22f)); c.drawCircle(bx, by, rad * 1.5f, fill) }
+
+        // garis kecepatan: segitiga runcing, lebar di dekat ledakan dan lancip ke luar
+        fill.color = withAlpha(Color.WHITE, 0.9f * fd)
+        for (k in 0 until nLine) {
+            val ca = kotlin.math.cos(lnAng[k]); val sa = sin(lnAng[k])
+            val r0 = rad * 1.18f + 6f * d * out
+            val r1 = r0 + (22f + 44f * lnLen[k]) * d * (0.4f + 0.6f * out)
+            val hw = (1.6f + 1.0f * lnLen[k]) * d * (1f - 0.5f * e)
+            path.reset()
+            path.moveTo(bx + ca * r1, by + sa * r1)
+            path.lineTo(bx + ca * r0 - sa * hw, by + sa * r0 + ca * hw)
+            path.lineTo(bx + ca * r0 + sa * hw, by + sa * r0 - ca * hw)
+            path.close()
+            c.drawPath(path, fill)
+        }
+
+        // titik halftone (screentone) melingkar, mengecil ke luar
+        fill.color = withAlpha(Color.WHITE, 0.8f * fd)
+        for (ring in 0 until 3) {
+            val cnt = 20 + ring * 8
+            val rr = rad * (1.32f + 0.14f * ring)
+            val dr = (2.0f - 0.55f * ring) * d * (1f - 0.4f * e)
+            for (k in 0 until cnt) {
+                val ang = k * tauF / cnt + ring * 0.15f
+                c.drawCircle(bx + kotlin.math.cos(ang) * rr, by + sin(ang) * rr, dr, fill)
             }
+        }
+
+        // ledakan bergerigi
+        path.reset()
+        for (k in 0 until spikes * 2) {
+            val ang = k * (tauF / (spikes * 2)) + spikeA[k]
+            val rr = if ((k and 1) == 0) rad * spikeJ[k] * 1.15f else rad * 0.46f * (0.85f + 0.3f * spikeJ[k])
+            val px = bx + kotlin.math.cos(ang) * rr
+            val py = by + sin(ang) * rr
+            if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        c.save(); c.translate(2.5f * d, 2.5f * d)                       // bayangan hitam
+        fill.color = withAlpha(outline, 0.55f * fd); c.drawPath(path, fill)
+        c.restore()
+        fill.color = withAlpha(Color.WHITE, fd); c.drawPath(path, fill)
+        line.strokeWidth = 2.2f * d; line.color = withAlpha(outline, fd); c.drawPath(path, line)
+        c.save(); c.scale(0.56f, 0.56f, bx, by)                         // inti kuning
+        fill.color = withAlpha(0xFFFFE08A.toInt(), fd); c.drawPath(path, fill)
+        c.restore()
+        c.save(); c.scale(0.28f, 0.28f, bx, by)                         // pusat putih
+        fill.color = withAlpha(Color.WHITE, fd); c.drawPath(path, fill)
+        c.restore()
+
+        // serpihan bersudut tajam: segitiga dan segi empat tak beraturan
+        for (k in 0 until nShard) {
+            val dist = rad * 0.9f + (40f + 70f * shSpd[k]) * d * out
+            val x = bx + kotlin.math.cos(shAng[k]) * dist
+            val y = by + sin(shAng[k]) * dist + 28f * d * e * e         // sedikit tertarik gravitasi
+            val sz = shSize[k] * d * (1f - 0.3f * e)
+            c.save()
+            c.translate(x, y)
+            c.rotate(Math.toDegrees((shSpin[k] * e + shAng[k]).toDouble()).toFloat())
+            path.reset()
+            if (k % 2 == 0) {
+                path.moveTo(sz * 1.6f, 0f); path.lineTo(-sz, -sz * 0.9f); path.lineTo(-sz * 0.6f, sz)
+            } else {
+                path.moveTo(-sz, -sz * 0.7f); path.lineTo(sz * 1.2f, -sz * 0.4f); path.lineTo(sz * 0.8f, sz * 0.9f); path.lineTo(-sz * 0.9f, sz * 0.6f)
+            }
+            path.close()
+            fill.color = withAlpha(if (k % 3 == 0) 0xFFB9B2D6.toInt() else 0xFFEDEBF5.toInt(), fd)
+            c.drawPath(path, fill)
+            line.strokeWidth = 1.2f * d; line.color = withAlpha(outline, fd)
+            c.drawPath(path, line)
+            c.restore()
         }
     }
 
@@ -5048,18 +5130,40 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 
         // asap mengepul dari titik acak sepanjang lengan (lebih sering dekat kepalan)
         if (n >= 2) {
-            smokeAcc += 28f * curSec
+            smokeAcc += 14f * curSec
             while (smokeAcc >= 1f) {
                 smokeAcc -= 1f
                 val i = ((n - 1) * rnd().pow(0.6f)).toInt().coerceIn(0, n - 1)
-                spawnWisp(sx[i], sy[i])
+                val a0 = max(0, i - 1); val b0 = min(n - 1, i + 1)
+                var dx = sx[b0] - sx[a0]; var dy = sy[b0] - sy[a0]
+                val l = hypot(dx, dy)
+                if (l > 0f) { dx /= l; dy /= l }
+                val sg = if (rnd() < 0.5f) 1f else -1f              // muncul di luar lengan, bukan di atasnya
+                val off = 6.0f * d * (1.8f + rnd() * 1.8f) * sg
+                spawnWisp(sx[i] - dy * off, sy[i] + dx * off, -dy * sg, dx * sg)
             }
         }
 
+        val stretch = ((n - 1) * step / (1100f * d)).coerceIn(0f, 1f)
+        val r0 = 6.0f * d * (1f - 0.28f * stretch)              // makin panjang, makin tipis (karet meregang)
+
+        // arah lengan di pangkal (dan di ujung) untuk awan, cincin kabut, dan kepalan
+        val k0 = min(n - 1, 5)
+        val sdeg = if (k0 >= 1) Math.toDegrees(kotlin.math.atan2((sy[k0] - sy[0]).toDouble(), (sx[k0] - sx[0]).toDouble())).toFloat() else -90f
+        val ea = max(0, n - 4)
+        val fdeg = if (n - 1 > ea) Math.toDegrees(kotlin.math.atan2((sy[n - 1] - sy[ea]).toDouble(), (sx[n - 1] - sx[ea]).toDouble())).toFloat() else sdeg
+        val ca = if (releasedAt >= 0L) fade(now) else 1f           // kabut memudar bersama lengan yang menyentak balik
+
+        // lapisan belakang: awan di pangkal dan setengah belakang cincin kabut
+        drawCloud(c, sx[0], sy[0], sdeg, now, ca, false)
+        for (q in 0 until 2) {
+            val dd = (16f + 12f * q) * d
+            drawRing(c, sx[0] + kotlin.math.cos(Math.toRadians(sdeg.toDouble())).toFloat() * dd,
+                sy[0] + sin(Math.toRadians(sdeg.toDouble())).toFloat() * dd, sdeg, 14.5f - 1.5f * q, now, q * 1.9f, ca, false)
+        }
+        if (n >= 8) drawRing(c, sx[n - 1 - 3], sy[n - 1 - 3], fdeg, 13f, now, 4.3f, ca, false)
+
         if (n >= 2) {
-            val len = (n - 1) * step
-            val stretch = (len / (1100f * d)).coerceIn(0f, 1f)
-            val r0 = 6.0f * d * (1f - 0.28f * stretch)          // makin panjang, makin tipis (karet meregang)
             val lx = -0.62f; val ly = -0.78f                    // arah cahaya (kiri atas)
 
             // garis tepi, lalu kulit
@@ -5103,70 +5207,90 @@ class GomuPythonTrail(d: Float) : Trail(d) {
             }
         }
 
-        // lengan baju merah di titik awal
-        val k = min(n - 1, 5)
-        val sdeg = if (k >= 1) Math.toDegrees(kotlin.math.atan2((sy[k] - sy[0]).toDouble(), (sx[k] - sx[0]).toDouble())).toFloat() else -90f
-        drawSleeve(c, sx[0], sy[0], sdeg)
+        // lapisan depan: setengah depan cincin kabut, lalu kabut yang menutupi pangkal lengan (lengan "keluar dari kabut")
+        for (q in 0 until 2) {
+            val dd = (16f + 12f * q) * d
+            drawRing(c, sx[0] + kotlin.math.cos(Math.toRadians(sdeg.toDouble())).toFloat() * dd,
+                sy[0] + sin(Math.toRadians(sdeg.toDouble())).toFloat() * dd, sdeg, 14.5f - 1.5f * q, now, q * 1.9f, ca, true)
+        }
+        if (n >= 8) drawRing(c, sx[n - 1 - 3], sy[n - 1 - 3], fdeg, 13f, now, 4.3f, ca, true)
+        drawCloud(c, sx[0], sy[0], sdeg, now, ca, true)
 
         // kepalan di ujung jari
-        val a = max(0, n - 4)
-        val fdeg = if (n - 1 > a) Math.toDegrees(kotlin.math.atan2((sy[n - 1] - sy[a]).toDouble(), (sx[n - 1] - sx[a]).toDouble())).toFloat() else sdeg
         drawFist(c, sx[n - 1], sy[n - 1], fdeg)
+    }
+
+    /** Gambar satu kepulan asap lembut (inti putih + kabut kebiruan); [al] boleh > 1 untuk kabut yang lebih pekat. */
+    private fun drawPuff(c: Canvas, x: Float, y: Float, r: Float, al: Float) {
+        c.save()
+        c.translate(x, y)
+        c.save(); c.scale(r * 1.5f, r * 1.5f)
+        smokeHaze.alpha = (255f * min(1f, 0.34f * al)).toInt(); c.drawCircle(0f, 0f, 1f, smokeHaze)
+        c.restore()
+        c.scale(r, r)
+        smokeCore.alpha = (255f * min(1f, 0.62f * al)).toInt(); c.drawCircle(0f, 0f, 1f, smokeCore)
+        c.restore()
+    }
+
+    // awan kabut tempat lengan keluar: posisi tetap (diacak sekali), bergerak pelan seperti berputar
+    private val nBack = 8
+    private val nFront = 4
+    private val cbx = FloatArray(nBack); private val cby = FloatArray(nBack); private val cbr = FloatArray(nBack); private val cbp = FloatArray(nBack)
+    private val cfx = FloatArray(nFront); private val cfy = FloatArray(nFront); private val cfr = FloatArray(nFront); private val cfp = FloatArray(nFront)
+    init {
+        val r = Random(7)
+        for (k in 0 until nBack) {
+            val a = k * 6.2831855f / nBack + r.nextFloat() * 0.5f
+            val dd = 6f + r.nextFloat() * 9f
+            cbx[k] = kotlin.math.cos(a) * dd; cby[k] = sin(a) * dd * 0.85f
+            cbr[k] = 11f + r.nextFloat() * 8f; cbp[k] = r.nextFloat() * 6.28f
+        }
+        for (k in 0 until nFront) {
+            val a = k * 6.2831855f / nFront + 0.6f + r.nextFloat() * 0.5f
+            val dd = 3f + r.nextFloat() * 6f
+            cfx[k] = kotlin.math.cos(a) * dd; cfy[k] = sin(a) * dd
+            cfr[k] = 7f + r.nextFloat() * 4f; cfp[k] = r.nextFloat() * 6.28f
+        }
+    }
+
+    /** Awan kabut di titik awal. [front] = false: lapisan belakang (sebelum lengan); true: lapisan depan yang menutupi pangkal lengan. */
+    private fun drawCloud(c: Canvas, x0: Float, y0: Float, deg: Float, now: Long, a: Float, front: Boolean) {
+        val rad = Math.toRadians(deg.toDouble())
+        val cx = x0 - kotlin.math.cos(rad).toFloat() * 5f * d          // sedikit ke belakang supaya lengan menjulur keluar dari awan
+        val cy = y0 - sin(rad).toFloat() * 5f * d
+        if (!front) {
+            for (k in 0 until nBack) {
+                val t = now * 0.0016f * (1f + k * 0.13f) + cbp[k]
+                drawPuff(c, cx + (cbx[k] + 3f * sin(t)) * d, cy + (cby[k] + 3f * kotlin.math.cos(t)) * d,
+                    cbr[k] * d * (1f + 0.08f * sin(now * 0.003f + k)), 1.35f * a)
+            }
+        } else {
+            for (k in 0 until nFront) {
+                val t = now * 0.0021f + cfp[k]
+                drawPuff(c, x0 + (cfx[k] + 2f * sin(t)) * d, y0 + (cfy[k] + 2f * kotlin.math.cos(t)) * d, cfr[k] * d, 0.95f * a)
+            }
+        }
+    }
+
+    /**
+     * Cincin kabut yang melingkari lengan (seperti kabut melingkar di leher). Cincin berupa elips tipis tegak lurus
+     * sumbu lengan; setengah belakangnya digambar sebelum lengan ([front] = false), setengah depannya sesudah lengan.
+     */
+    private fun drawRing(c: Canvas, x: Float, y: Float, deg: Float, radius: Float, now: Long, seed: Float, a: Float, front: Boolean) {
+        val ry = radius * d * (1f + 0.07f * sin(now * 0.004f + seed))
+        val rx = 6.5f * d * (1f + 0.15f * sin(now * 0.0031f + seed * 2f))
+        c.save()
+        c.translate(x, y); c.rotate(deg + 5f * sin(now * 0.0025f + seed))
+        rect.set(-rx, -ry, rx, ry)
+        val start = if (front) -90f else 90f
+        line.color = withAlpha(0xFFC9CFE6.toInt(), 0.24f * a); line.strokeWidth = 8f * d; c.drawArc(rect, start, 180f, false, line)
+        line.color = withAlpha(Color.WHITE, 0.58f * a); line.strokeWidth = 4.6f * d; c.drawArc(rect, start, 180f, false, line)
+        line.color = withAlpha(Color.WHITE, 0.90f * a); line.strokeWidth = 2.0f * d; c.drawArc(rect, start, 180f, false, line)
+        c.restore()
     }
 
     /** Jari-jari lengan di titik ke-[i]; sedikit bergelombang seperti karet yang bergetar. */
     private fun armR(r0: Float, i: Int, now: Long): Float = r0 * (1f + 0.07f * sin(i * 0.55f - now * 0.012f))
-
-    /**
-     * Lengan baju merah berbentuk corong dengan bibir bergelombang di mulutnya (tempat lengan keluar):
-     * gradasi kain (gelap di tepi, terang di tengah), bayangan ke arah pangkal, lipatan melengkung gelap dan terang,
-     * dan bibir kain yang berkilau.
-     */
-    private fun drawSleeve(c: Canvas, x: Float, y: Float, deg: Float) {
-        c.save()
-        c.translate(x, y); c.rotate(deg); c.scale(d * 1.1f, d * 1.1f)
-
-        // bibir mulut (halus, 5 gelombang) dari atas ke bawah
-        val cnt = 12
-        rimPath.reset()
-        var px = 0f; var py = 0f
-        for (k in 0..cnt) {
-            val nx = 2.0f * sin(k * 1.45f + 0.7f) + 0.8f * sin(k * 0.6f)
-            val ny = -12f + 24f * k / cnt
-            if (k == 0) { rimPath.moveTo(nx, ny) } else rimPath.quadTo(px, py, (px + nx) / 2f, (py + ny) / 2f)
-            px = nx; py = ny
-        }
-        rimPath.lineTo(px, py)
-
-        // badan: bibir + sisi menyempit ke pangkal + tepi belakang melengkung
-        path.set(rimPath)
-        path.lineTo(-19f, 7.5f)
-        path.quadTo(-22f, 0f, -19f, -7.5f)
-        path.close()
-        c.drawPath(path, sleeveFill)
-        c.drawPath(path, sleeveShade)
-
-        // lipatan kain: melengkung dari lembah bibir ke pangkal
-        line.strokeWidth = 1.2f
-        val ys = floatArrayOf(-8.5f, -3.5f, 2.0f, 7.5f)
-        for (k in ys.indices) {
-            val y0 = ys[k]
-            path.reset()
-            path.moveTo(-0.5f, y0)
-            path.quadTo(-9f, y0 * 0.95f + (if (k % 2 == 0) 2.2f else -2.2f), -19f, y0 * 0.62f)
-            line.color = if (k % 2 == 0) withAlpha(0xFF5E0A0C.toInt(), 0.55f) else withAlpha(0xFFFF9B8A.toInt(), 0.40f)
-            c.drawPath(path, line)
-        }
-
-        // garis tepi gelap dan kilau pada bibir kain
-        line.strokeWidth = 1.4f; line.color = redDark
-        path.set(rimPath)
-        path.lineTo(-19f, 7.5f); path.quadTo(-22f, 0f, -19f, -7.5f); path.close()
-        c.drawPath(path, line)
-        line.strokeWidth = 1.5f; line.color = withAlpha(0xFFFFB3A6.toInt(), 0.85f)
-        c.save(); c.translate(-0.9f, 0f); c.drawPath(rimPath, line); c.restore()
-        c.restore()
-    }
 
     private fun drawFist(c: Canvas, x: Float, y: Float, deg: Float) {
         c.save()
