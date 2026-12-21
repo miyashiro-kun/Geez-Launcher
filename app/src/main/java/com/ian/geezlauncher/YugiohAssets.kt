@@ -29,6 +29,9 @@ import kotlin.random.Random
  * Tanpa internet, [back] dan [takeFace] mengembalikan null dan jejak memakai kartu polos gambar kode.
  */
 object YugiohAssets {
+    /** Gambar depan kartu beserta elemen auranya (lihat [YugiohAura.elementOf]). */
+    class Face(val bmp: Bitmap, val element: Int)
+
     private const val BACK_URL = "https://static.wikia.nocookie.net/yugioh/images/9/9f/Back-DOR-VG.png"
     private const val API_URL = "https://db.ygoprodeck.com/api/v7/cardinfo.php"
 
@@ -45,7 +48,7 @@ object YugiohAssets {
 
     private val lock = Any()
     private val urls = ArrayList<String>()
-    private val ready = ArrayDeque<Bitmap>()
+    private val ready = ArrayDeque<Face>()
 
     private val started = AtomicBoolean(false)
     private val working = AtomicBoolean(false)
@@ -68,7 +71,7 @@ object YugiohAssets {
     }
 
     /** Ambil satu gambar depan yang sudah siap, atau null bila belum ada. Aman dipanggil dari thread UI. */
-    fun takeFace(): Bitmap? {
+    fun takeFace(): Face? {
         val b = synchronized(lock) { ready.pollFirst() }
         if (b == null || synchronized(lock) { ready.size } < POOL_TARGET / 2) requestWork()
         return b
@@ -90,11 +93,13 @@ object YugiohAssets {
         var fails = 0
         while (fails < 3) {
             if (synchronized(lock) { ready.size >= POOL_TARGET }) return
-            val url = synchronized(lock) { if (urls.isEmpty()) null else urls[Random.nextInt(urls.size)] } ?: break
-            val bmp = loadFace(url)
+            // tiap baris daftar: URL, tab, atribut (atau SPELL/TRAP)
+            val row = synchronized(lock) { if (urls.isEmpty()) null else urls[Random.nextInt(urls.size)] } ?: break
+            val bmp = loadFace(row.substringBefore('\t'))
             if (bmp == null) { fails++; continue }
             fails = 0
-            synchronized(lock) { ready.addLast(bmp) }
+            val face = Face(bmp, YugiohAura.elementOf(row.substringAfter('\t', "")))
+            synchronized(lock) { ready.addLast(face) }
         }
         if (fails >= 3 || synchronized(lock) { urls.isEmpty() }) retryAt = SystemClock.uptimeMillis() + RETRY_MS
     }
@@ -114,7 +119,7 @@ object YugiohAssets {
     // ───── daftar URL gambar depan ─────
 
     private fun loadList() {
-        val f = File(dir ?: return, "cards.txt")
+        val f = File(dir ?: return, "cards_v2.txt")        // v2: URL + atribut
         val have = f.exists() && f.length() > 0L
         val fresh = have && System.currentTimeMillis() - f.lastModified() < LIST_MAX_AGE_MS
         if (have && fresh) { if (readList(f)) return }
@@ -124,11 +129,13 @@ object YugiohAssets {
                 val tmp = File(f.parentFile, "cards.tmp")
                 tmp.bufferedWriter().use { w -> for (u in list) { w.write(u); w.newLine() } }
                 tmp.renameTo(f)
+                File(f.parentFile, "cards.txt").delete()
                 synchronized(lock) { urls.clear(); urls.addAll(list) }
                 return
             }
         } catch (_: Throwable) { /* jatuh ke daftar lama bila ada */ }
-        if (have) readList(f)
+        // tanpa internet setelah pembaruan aplikasi: pakai daftar lama (tanpa aura) bila masih ada
+        if (have) readList(f) else File(f.parentFile, "cards.txt").let { if (it.exists()) readList(it) }
     }
 
     private fun readList(f: File): Boolean {
@@ -158,14 +165,18 @@ object YugiohAssets {
         } finally { c.disconnect() }
     }
 
-    /** Baca satu kartu: ambil semua `image_url` di `card_images`, kecuali nama kartunya persis "???". */
+    /** Baca satu kartu: ambil semua `image_url` di `card_images`, kecuali nama kartunya persis "???". Tiap URL diberi atribut kartunya. */
     private fun readCard(r: JsonReader, out: MutableList<String>) {
         var name = ""
+        var attribute = ""
+        var frame = ""
         val imgs = ArrayList<String>(2)
         r.beginObject()
         while (r.hasNext()) {
             when (r.nextName()) {
                 "name" -> name = r.nextString()
+                "attribute" -> if (r.peek() == JsonToken.STRING) attribute = r.nextString() else r.skipValue()
+                "frameType" -> if (r.peek() == JsonToken.STRING) frame = r.nextString() else r.skipValue()
                 "card_images" -> {
                     r.beginArray()
                     while (r.hasNext()) {
@@ -182,7 +193,9 @@ object YugiohAssets {
             }
         }
         r.endObject()
-        if (name.trim() != "???") out.addAll(imgs)
+        // Spell dan Trap tidak punya "attribute", jadi dikenali dari "frameType"
+        val element = when (frame) { "spell" -> "SPELL"; "trap" -> "TRAP"; else -> attribute }
+        if (name.trim() != "???") for (u in imgs) out.add("$u\t$element")
     }
 
     // ───── gambar depan ─────
