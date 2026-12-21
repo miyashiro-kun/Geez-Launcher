@@ -57,7 +57,7 @@ class YugiohAura(private val d: Float) {
         c.drawCircle(0f, 0f, 1f, glow)
         c.restore()
 
-        // partikel tegak terhadap layar, supaya api dan gelembung tetap naik walau kartu berputar
+        // partikel tegak terhadap layar, supaya api tetap naik dan air tetap jatuh walau kartu berputar
         c.save()
         c.translate(x, y)
         particles(c, elem, w * 0.68f, h * 0.6f, age, seed, a)
@@ -220,13 +220,13 @@ class YugiohAura(private val d: Float) {
                 }
                 4 -> {                                               // WATER: tetes air berkilau
                     val x = sideX + sin(age * 3f + i) * 3f * d
-                    val y = ry * (0.9f - 1.8f * p)
+                    val y = ry * (-0.9f + 1.8f * p * (0.4f + 0.6f * p))      // jatuh, makin lama makin cepat
                     val tilt = sin(age * 3f + i) * 14f
                     shape(c, drop, x, y, size, tilt, argb(0.75f * fade, 0x2E9BFF))
                     shape(c, drop, x, y + size * 0.15f, size * 0.66f, tilt, argb(0.7f * fade, rgb))
                     shape(c, leaf, x - size * 0.3f, y - size * 0.05f, size * 0.36f, -60f, argb(fade, 0xFFFFFF))
                     fill.color = argb(0.8f * fade, 0xD8F4FF)
-                    c.drawCircle(x + side * size * 1.6f, y + size * 1.2f, size * 0.2f, fill)
+                    c.drawCircle(x + side * size * 1.1f, y - size * 1.6f, size * 0.2f, fill)
                 }
                 3 -> {                                               // EARTH: batu bersisi terang dan gelap
                     val x = cos(t * 0.6f) * rx * 1.08f
