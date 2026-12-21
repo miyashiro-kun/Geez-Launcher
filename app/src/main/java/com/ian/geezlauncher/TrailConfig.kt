@@ -13,16 +13,18 @@ import kotlin.math.sin
  * - [length] : skala panjang/umur jejak. 2.0 = efek bertahan dua kali lebih lama (dan bergerak lebih pelan).
  * - [fade]   : kecepatan memudar setelah jari diangkat. 2.0 = hilang dua kali lebih cepat.
  * - [hue]    : putaran warna 0..359 derajat; 0 = warna asli.
+ * - [aura]   : glow dan partikel atribut pada Yu-Gi-Oh! Card Trail.
  */
 data class TrailConfig(
     val size: Float = 1f,
     val length: Float = 1f,
     val fade: Float = 1f,
-    val hue: Int = 0
+    val hue: Int = 0,
+    val aura: Boolean = true
 ) {
     val isDefault: Boolean get() = this == DEFAULT
 
-    fun encode(): String = String.format(Locale.US, "%.2f,%.2f,%.2f,%d", size, length, fade, hue)
+    fun encode(): String = String.format(Locale.US, "%.2f,%.2f,%.2f,%d,%d", size, length, fade, hue, if (aura) 1 else 0)
 
     /** Filter warna pemutar hue; null bila warna bawaan. Dibuat sekali per konfigurasi. */
     val colorFilter: ColorMatrixColorFilter? by lazy {
@@ -42,7 +44,8 @@ data class TrailConfig(
                     p[0].toFloat().coerceIn(MIN, MAX),
                     p[1].toFloat().coerceIn(MIN, MAX),
                     p[2].toFloat().coerceIn(MIN, MAX),
-                    (p[3].toInt() % 360 + 360) % 360
+                    (p[3].toInt() % 360 + 360) % 360,
+                    p.getOrNull(4) != "0"          // simpanan lama (4 nilai) = aura menyala
                 )
             } catch (_: Exception) { DEFAULT }
         }

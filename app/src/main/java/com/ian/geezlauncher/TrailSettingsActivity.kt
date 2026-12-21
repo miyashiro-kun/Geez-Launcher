@@ -11,8 +11,8 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -368,7 +368,7 @@ class TrailSettingsActivity : AppCompatActivity() {
 
     // ───── kustomisasi per trail ─────
 
-    /** Panel bawah: pratinjau langsung + warna, ukuran, panjang jejak, dan kecepatan pudar. Disimpan per jenis trail. */
+    /** Panel bawah: pratinjau langsung + hue (Yu-Gi-Oh!: sakelar aura), ukuran, panjang jejak, dan kecepatan pudar. Disimpan per jenis trail. */
     private fun openCustomizer(t: TrailType) {
         var cfg = store.trailConfig(t)
         val dialog = Ui.sheet(this) { col, dismiss ->
@@ -383,52 +383,49 @@ class TrailSettingsActivity : AppCompatActivity() {
 
             // pembaruan terpusat: simpan, perbarui pratinjau, dan sinkronkan kontrol
             val sliders = ArrayList<Slider>()
-            val swatches = ArrayList<Pair<Int, View>>()
-            lateinit var refreshSwatches: () -> Unit
             fun update(n: TrailConfig) {
                 cfg = n
                 store.setTrailConfig(t, n)
                 preview.setConfig(n)
-                refreshSwatches()
             }
 
-            // warna: "Bawaan" lalu putaran hue
-            body.addView(Ui.muted(ctx, I18n.t("tc.color")), Ui.lp(-1, -2, t = 16.dp(ctx)))
-            val swatchRow = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
-            for (hue in intArrayOf(0, 40, 80, 120, 160, 200, 240, 280, 320)) {
-                val v: View = if (hue == 0) {
-                    Ui.label(ctx, I18n.t("tc.default")).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(14.dp(ctx), 0, 14.dp(ctx), 0)
-                        setOnClickListener { update(cfg.copy(hue = 0)) }
-                    }
-                } else {
-                    View(ctx).apply { setOnClickListener { update(cfg.copy(hue = hue)) } }
+            // Yu-Gi-Oh!: sakelar aura menggantikan pilihan warna
+            val hasColor = t != TrailType.YUGIOH
+            var auraSwitch: MaterialSwitch? = null
+            if (!hasColor) {
+                val row = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(Ui.title(ctx, I18n.t("tc.aura")), Ui.lp(0, -2, 1f))
+                val sw = MaterialSwitch(ctx).apply {
+                    isChecked = cfg.aura
+                    contentDescription = I18n.t("tc.aura")
+                    setOnCheckedChangeListener { _, on -> if (on != cfg.aura) update(cfg.copy(aura = on)) }
                 }
-                v.isClickable = true
-                swatches.add(hue to v)
-                val w = if (hue == 0) -2 else 38.dp(ctx)
-                swatchRow.addView(v, Ui.lp(w, 38.dp(ctx), r = 8.dp(ctx)))
+                auraSwitch = sw
+                row.addView(sw)
+                body.addView(row, Ui.lp(-1, -2, t = 16.dp(ctx)))
             }
-            refreshSwatches = {
-                for ((hue, v) in swatches) {
-                    val on = cfg.hue == hue
-                    v.background = if (hue == 0) {
-                        Ui.shape(if (on) Ui.primaryContainer(ctx) else Ui.containerHighest(ctx), 100.dp(ctx).toFloat())
-                    } else {
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.62f, 1f)))
-                            if (on) setStroke(3.dp(ctx), Ui.primary(ctx))
-                        }
+
+            // hue: 0 = warna asli, selain itu seluruh warna trail diputar sejauh nilai ini
+            var hueSlider: Slider? = null
+            if (hasColor) {
+                fun hueText(deg: Int) = if (deg == 0) I18n.t("tc.default") else "$deg\u00B0"
+                val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+                head.addView(Ui.muted(ctx, "Hue"), Ui.lp(0, -2, 1f))
+                val badge = Ui.badge(ctx, hueText(cfg.hue))
+                head.addView(badge)
+                body.addView(head, Ui.lp(-1, -2, t = 16.dp(ctx)))
+                val hs = Slider(ctx).apply {
+                    valueFrom = 0f; valueTo = 355f; stepSize = 5f
+                    value = (Math.round(cfg.hue / 5f) * 5f).coerceIn(0f, 355f)
+                    setLabelFormatter { "${it.toInt()}\u00B0" }
+                    addOnChangeListener { _, v, fromUser ->
+                        badge.text = hueText(v.toInt())
+                        if (fromUser) update(cfg.copy(hue = v.toInt()))
                     }
                 }
+                hueSlider = hs
+                body.addView(hs)
             }
-            body.addView(HorizontalScrollView(ctx).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(swatchRow)
-            }, Ui.lp(-1, -2, t = 6.dp(ctx)))
-            refreshSwatches()
 
             // tiga slider persen (50%..200%)
             fun percent(label: String, read: () -> Float, write: (Float) -> TrailConfig) {
@@ -459,6 +456,8 @@ class TrailSettingsActivity : AppCompatActivity() {
                 update(TrailConfig.DEFAULT)
                 // setValue dari kode tidak memicu update lagi (fromUser = false)
                 sliders.forEach { it.value = 100f }
+                auraSwitch?.isChecked = true
+                hueSlider?.value = 0f
             }, Ui.lp(0, -2, 1f, r = 8.dp(ctx)))
             val useIt = store.trailType != t
             buttons.addView(Ui.button(ctx, I18n.t(if (useIt) "tc.use" else "tc.done")) {

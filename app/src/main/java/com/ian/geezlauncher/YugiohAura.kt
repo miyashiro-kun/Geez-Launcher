@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.cos
 import kotlin.math.floor
@@ -29,7 +28,6 @@ class YugiohAura(private val d: Float) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val oval = RectF()
     private val path = Path()
 
     /** Glow radius 1 per elemen; digambar dengan skala kanvas. */
@@ -70,61 +68,225 @@ class YugiohAura(private val d: Float) {
     /** Angka acak tetap 0..1 untuk partikel ke-[i]. */
     private fun rand(seed: Float, i: Int): Float = frac(sin(seed * 91.7f + i * 12.9898f) * 43758.547f)
 
-    /** Beberapa partikel kecil. Posisinya dihitung dari umur kartu, tidak ada yang disimpan per frame. */
+    // ───── bentuk dasar partikel (radius 1, dibuat sekali) ─────
+
+    /** Kerlip bintang empat ujung dengan sisi melengkung ke dalam. */
+    private val sparkle = Path().apply {
+        moveTo(0f, -1f)
+        quadTo(0.11f, -0.11f, 1f, 0f); quadTo(0.11f, 0.11f, 0f, 1f)
+        quadTo(-0.11f, 0.11f, -1f, 0f); quadTo(-0.11f, -0.11f, 0f, -1f)
+        close()
+    }
+    /** Bintang lima sudut. */
+    private val star = Path().apply {
+        for (v in 0 until 10) {
+            val t = -1.5707964f + v * 0.62831855f
+            val r = if (v % 2 == 0) 1f else 0.44f
+            if (v == 0) moveTo(cos(t) * r, sin(t) * r) else lineTo(cos(t) * r, sin(t) * r)
+        }
+        close()
+    }
+    /** Lidah api dengan ujung meliuk. */
+    private val flame = Path().apply {
+        moveTo(0.15f, -1.7f)
+        cubicTo(0.05f, -0.9f, 0.95f, -0.5f, 0.8f, 0.25f)
+        cubicTo(0.7f, 0.85f, 0.3f, 1f, 0f, 1f)
+        cubicTo(-0.5f, 1f, -0.85f, 0.65f, -0.8f, 0.15f)
+        cubicTo(-0.75f, -0.3f, -0.4f, -0.4f, -0.4f, -0.85f)
+        cubicTo(-0.15f, -0.65f, -0.05f, -0.4f, 0f, -0.25f)
+        cubicTo(0.25f, -0.7f, 0f, -1.2f, 0.15f, -1.7f)
+        close()
+    }
+    /** Tetes air. */
+    private val drop = Path().apply {
+        moveTo(0f, -1.5f)
+        cubicTo(0.25f, -0.85f, 0.85f, -0.35f, 0.85f, 0.2f)
+        cubicTo(0.85f, 0.7f, 0.47f, 1.05f, 0f, 1.05f)
+        cubicTo(-0.47f, 1.05f, -0.85f, 0.7f, -0.85f, 0.2f)
+        cubicTo(-0.85f, -0.35f, -0.25f, -0.85f, 0f, -1.5f)
+        close()
+    }
+    /** Daun runcing. */
+    private val leaf = Path().apply {
+        moveTo(-1f, 0f); quadTo(0f, -0.8f, 1f, 0f); quadTo(0f, 0.8f, -1f, 0f); close()
+    }
+    /** Hembusan angin: pita melengkung yang meruncing di kedua ujung. */
+    private val gust = Path().apply {
+        moveTo(-1.8f, 0.25f)
+        cubicTo(-0.8f, -0.75f, 0.8f, -0.85f, 1.8f, 0.1f)
+        cubicTo(0.7f, -0.4f, -0.7f, -0.35f, -1.8f, 0.25f)
+        close()
+    }
+    /** Bongkah batu, sisi terang, dan sisi gelap. */
+    private val rock = polygon(-1f, -0.2f, -0.45f, -0.9f, 0.5f, -0.8f, 1f, -0.05f, 0.6f, 0.75f, -0.4f, 0.85f)
+    private val rockLit = polygon(-1f, -0.2f, -0.45f, -0.9f, 0.5f, -0.8f, 0.1f, -0.2f)
+    private val rockShade = polygon(1f, -0.05f, 0.6f, 0.75f, -0.4f, 0.85f, 0.1f, -0.2f)
+
+    private fun polygon(vararg p: Float) = Path().apply {
+        moveTo(p[0], p[1])
+        for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
+        close()
+    }
+
+    private fun argb(a: Float, rgb: Int): Int = ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24) or (rgb and 0xFFFFFF)
+
+    /** Gambar [shape] di ([x], [y]) dengan radius [size] dan putaran [rot] derajat. */
+    private fun shape(c: Canvas, shape: Path, x: Float, y: Float, size: Float, rot: Float, color: Int) {
+        c.save()
+        c.translate(x, y)
+        c.rotate(rot)
+        c.scale(size, size)
+        fill.color = color
+        c.drawPath(shape, fill)
+        c.restore()
+    }
+
+    /** Pendar kecil di sekitar satu partikel. */
+    private fun halo(c: Canvas, elem: Int, x: Float, y: Float, r: Float, a: Float) {
+        c.save()
+        c.translate(x, y)
+        c.scale(r, r)
+        val p = glows[elem]
+        p.alpha = (255f * a).toInt().coerceIn(0, 255)
+        c.drawCircle(0f, 0f, 1f, p)
+        c.restore()
+    }
+
+    /** Petir bercabang dari ([x], [y]) ke arah [ang]; bentuknya ditentukan [key]. */
+    private fun bolt(c: Canvas, x: Float, y: Float, ang: Float, len: Float, seed: Float, key: Int, color: Int, a: Float) {
+        val ux = cos(ang); val uy = sin(ang)
+        path.reset()
+        path.moveTo(x, y)
+        var bx = x; var by = y
+        for (v in 1..5) {
+            val along = len * v / 5f
+            val off = (rand(seed, key + v) - 0.5f) * len * 0.45f
+            val nx = x + ux * along - uy * off
+            val ny = y + uy * along + ux * off
+            path.lineTo(nx, ny)
+            if (v == 2) { bx = nx; by = ny }
+        }
+        // cabang
+        val side = if (rand(seed, key + 9) > 0.5f) 0.8f else -0.8f
+        path.moveTo(bx, by)
+        path.lineTo(bx + cos(ang + side) * len * 0.22f, by + sin(ang + side) * len * 0.22f)
+        path.lineTo(bx + cos(ang + side * 0.4f) * len * 0.45f, by + sin(ang + side * 0.4f) * len * 0.45f)
+
+        line.color = argb(0.4f * a, color); line.strokeWidth = 3.6f * d
+        c.drawPath(path, line)
+        line.color = argb(a, 0xFFFFFF); line.strokeWidth = 1f * d
+        c.drawPath(path, line)
+    }
+
+    /** Sedikit partikel per kartu. Posisinya dihitung dari umur kartu, tidak ada yang disimpan per frame. */
     private fun particles(c: Canvas, elem: Int, rx: Float, ry: Float, age: Float, seed: Float, a: Float) {
         val rgb = DOT[elem]
         for (i in 0 until COUNT) {
             val r1 = rand(seed, i)
             val r2 = rand(seed, i + 20)
             val p = frac(age * (0.5f + 0.3f * r1) + r2)              // siklus hidup 0..1
-            val fade = a * sin(p * 3.14159f)
+            val fade = a * sin(p * 3.14159f).coerceAtLeast(0f)
             val t = r1 * 6.2831855f + age * 1.6f                     // sudut orbit
             val side = if (i % 2 == 0) 1f else -1f
-            val sideX = side * rx * (0.8f + 0.3f * r2)
-            val size = (1.6f + 1.6f * r2) * d
-            val color = ((230f * fade).toInt().coerceIn(0, 255) shl 24) or rgb
-            fill.color = color
-            line.color = color
-            line.strokeWidth = 1.2f * d
+            val sideX = side * rx * (0.85f + 0.3f * r2)
+            val size = (3.6f + 2.4f * r2) * d
             when (elem) {
-                6 -> {                                               // WIND: goresan angin mengorbit
-                    oval.set(-rx * 1.05f, -ry * (0.3f + 0.6f * r2), rx * 1.05f, ry * (0.3f + 0.6f * r2))
-                    c.drawArc(oval, (t * 90f) % 360f, 28f, false, line)
+                6 -> {                                               // WIND: hembusan dan daun
+                    val x = cos(t) * rx * 1.1f
+                    val y = sin(t) * ry * 0.45f + (r2 - 0.5f) * ry * 1.4f
+                    val dir = if (sin(t) > 0f) 180f else 0f
+                    shape(c, gust, x, y, size * 1.7f, dir + cos(t) * 20f, argb(0.75f * a, rgb))
+                    if (i % 2 == 0) {
+                        val lx = cos(t - 0.7f) * rx * 1.15f
+                        val ly = y + sin(age * 5f + i) * 4f * d
+                        shape(c, leaf, lx, ly, size, t * 140f, argb(a, 0x6FD66F))
+                        line.color = argb(0.8f * a, 0x2E8B45); line.strokeWidth = 0.6f * d
+                        val cr = cos(t * 2.443f) * size; val sr = sin(t * 2.443f) * size
+                        c.drawLine(lx - cr, ly - sr, lx + cr, ly + sr, line)
+                    }
                 }
-                5 -> {                                               // FIRE: bara naik
-                    c.drawCircle(sideX + sin(age * 6f + i) * 2f * d, ry * (0.8f - 1.6f * p), size * (1f - 0.6f * p), fill)
+                5 -> {                                               // FIRE: lidah api tiga lapis
+                    val x = sideX + sin(age * 7f + i) * 2.5f * d
+                    val y = ry * (0.85f - 1.6f * p)
+                    val s1 = size * 1.25f * (1f - 0.55f * p)
+                    val lean = sin(age * 9f + i * 2f) * 12f
+                    halo(c, elem, x, y, s1 * 2.2f, 0.7f * fade)
+                    shape(c, flame, x, y, s1, lean, argb(0.95f * fade, 0xF0421C))
+                    shape(c, flame, x, y + s1 * 0.25f, s1 * 0.68f, lean, argb(fade, 0xFF9A1F))
+                    shape(c, flame, x, y + s1 * 0.45f, s1 * 0.36f, lean, argb(fade, 0xFFF3A0))
+                    // bara kecil yang lepas
+                    fill.color = argb(fade, 0xFFD25A)
+                    c.drawCircle(x + side * 5f * d * p, y - s1 * 2.4f, 0.9f * d, fill)
                 }
-                4 -> {                                               // WATER: gelembung naik
-                    c.drawCircle(sideX + sin(age * 3f + i) * 3f * d, ry * (0.9f - 1.8f * p), size * 1.2f, line)
+                4 -> {                                               // WATER: tetes air berkilau
+                    val x = sideX + sin(age * 3f + i) * 3f * d
+                    val y = ry * (0.9f - 1.8f * p)
+                    val tilt = sin(age * 3f + i) * 14f
+                    shape(c, drop, x, y, size, tilt, argb(0.75f * fade, 0x2E9BFF))
+                    shape(c, drop, x, y + size * 0.15f, size * 0.66f, tilt, argb(0.7f * fade, rgb))
+                    shape(c, leaf, x - size * 0.3f, y - size * 0.05f, size * 0.36f, -60f, argb(fade, 0xFFFFFF))
+                    fill.color = argb(0.8f * fade, 0xD8F4FF)
+                    c.drawCircle(x + side * size * 1.6f, y + size * 1.2f, size * 0.2f, fill)
                 }
-                3 -> {                                               // EARTH: kerikil mengorbit
-                    c.save()
-                    c.translate(cos(t * 0.6f) * rx * 1.05f, sin(t * 0.6f) * ry * 0.95f)
-                    c.rotate(t * 70f)
-                    c.drawRect(-size, -size * 0.8f, size, size * 0.8f, fill)
-                    c.restore()
+                3 -> {                                               // EARTH: batu bersisi terang dan gelap
+                    val x = cos(t * 0.6f) * rx * 1.08f
+                    val y = sin(t * 0.6f) * ry * 0.95f
+                    val rot = t * 60f
+                    shape(c, rock, x, y, size, rot, argb(a, 0x9A6B3C))
+                    shape(c, rockLit, x, y, size, rot, argb(a, 0xD9AE74))
+                    shape(c, rockShade, x, y, size, rot, argb(a, 0x5E3D22))
+                    for (j in 1..2) shape(c, rock, x - cos(t * 0.6f + j) * size * 1.6f,
+                        y + size * 0.7f * j, size * 0.22f, rot * j, argb(0.8f * a, rgb))
                 }
-                1 -> {                                               // DARK: asap kecil tersedot ke kartu
-                    val k = 1.3f - 0.5f * p
-                    c.drawCircle(cos(t + p * 2f) * rx * k, sin(t + p * 2f) * ry * k, size * 1.5f, fill)
+                1 -> {                                               // DARK: gumpalan asap berekor
+                    for (j in 3 downTo 0) {
+                        val q = p - j * 0.05f
+                        val k = 1.35f - 0.55f * q
+                        val x = cos(t + q * 2.6f) * rx * k
+                        val y = sin(t + q * 2.6f) * ry * k
+                        halo(c, elem, x, y, size * (1.9f - 0.3f * j), fade * (1f - 0.22f * j))
+                        if (j == 0) shape(c, sparkle, x, y, size * 0.8f, t * 90f, argb(fade, 0xE6C8FF))
+                    }
                 }
-                8 -> {                                               // SPELL: titik sihir mengorbit
-                    c.drawCircle(cos(t) * rx * 1.05f, sin(t) * ry * 0.95f, size, fill)
+                8 -> {                                               // SPELL: heksagram rune
+                    val x = cos(t) * rx * 1.08f
+                    val y = sin(t) * ry * 0.95f
+                    halo(c, elem, x, y, size * 2f, 0.8f * a)
+                    line.color = argb(a, rgb); line.strokeWidth = 0.9f * d
+                    for (tri in 0..1) {
+                        path.reset()
+                        for (v in 0..2) {
+                            val u = age * 2f + v * 2.0943952f + tri * 1.0471976f
+                            if (v == 0) path.moveTo(x + cos(u) * size, y + sin(u) * size)
+                            else path.lineTo(x + cos(u) * size, y + sin(u) * size)
+                        }
+                        path.close()
+                        c.drawPath(path, line)
+                    }
+                    shape(c, sparkle, x, y, size * 0.55f, 0f, argb(a, 0xFFFFFF))
                 }
-                9 -> {                                               // TRAP: percikan listrik pendek
-                    val px = sideX
-                    val py = (r2 * 2f - 1f) * ry * 0.9f
-                    path.reset()
-                    path.moveTo(px, py - 4f * d); path.lineTo(px + 2.5f * d, py)
-                    path.lineTo(px - 2f * d, py + 1f * d); path.lineTo(px, py + 5f * d)
-                    c.drawPath(path, line)
+                9 -> {                                               // TRAP: petir bercabang yang berkedip
+                    val step = (age * 12f).toInt()
+                    if (rand(seed, step + i * 31) > 0.3f) {
+                        val ang = i * 6.2831855f / COUNT + r1 + (rand(seed, step + i) - 0.5f) * 0.5f
+                        val x = cos(ang) * rx * 0.75f
+                        val y = sin(ang) * ry * 0.75f
+                        halo(c, elem, x, y, size * 1.8f, 0.8f * a)
+                        bolt(c, x, y, ang, size * 4f, seed, step * 13 + i * 101, rgb, a)
+                    }
                 }
-                else -> {                                            // LIGHT dan DIVINE: kerlip bintang
-                    val px = sideX
-                    val py = (r1 * 2f - 1f) * ry
-                    val s2 = size * 2f
-                    c.drawLine(px - s2, py, px + s2, py, line)
-                    c.drawLine(px, py - s2, px, py + s2, line)
+                else -> {                                            // LIGHT: kerlip; DIVINE: bintang lima sudut
+                    val x = sideX
+                    val y = (r1 * 2f - 1f) * ry - p * 8f * d
+                    val s2 = size * 1.7f * sin(p * 3.14159f).coerceAtLeast(0f)
+                    halo(c, elem, x, y, s2 * 1.5f, 0.85f * fade)
+                    if (elem == 7) {
+                        shape(c, star, x, y, s2 * 0.8f, age * 60f + i * 30f, argb(fade, rgb))
+                        shape(c, star, x, y, s2 * 0.4f, age * 60f + i * 30f, argb(fade, 0xFFFFFF))
+                    } else {
+                        shape(c, sparkle, x, y, s2, 0f, argb(fade, rgb))
+                        shape(c, sparkle, x, y, s2 * 0.55f, 45f, argb(fade, 0xFFFFFF))
+                    }
                 }
             }
         }

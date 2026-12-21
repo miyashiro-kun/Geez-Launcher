@@ -117,6 +117,7 @@ object I18n {
         "trail.geez" to r("Geez Trails", "Geez Trails", "Geez Trails", "Geez Trails", "Geez Trails"),
         "trail.pick" to r("Ketuk gaya untuk memakainya", "Ketok gaya kanggo nganggo", "タップしてスタイルを選ぶ", "Tappu shite sutairu o erabu", "Tap a style to use it"),
         "trail.custom" to r("Sesuaikan", "Sesuaikna", "カスタマイズ", "Kasutamaizu", "Customize"),
+        "tc.aura" to r("Aura atribut", "Aura atribut", "属性オーラ", "Zokusei ōra", "Attribute aura"),
         "tc.color" to r("Warna", "Werna", "色", "Iro", "Color"),
         "tc.default" to r("Bawaan", "Bawaan", "標準", "Hyōjun", "Default"),
         "tc.length" to r("Panjang jejak", "Dawane jejak", "軌跡の長さ", "Kiseki no nagasa", "Trail length"),

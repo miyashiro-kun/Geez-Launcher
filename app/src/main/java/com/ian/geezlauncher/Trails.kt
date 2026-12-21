@@ -140,7 +140,8 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
             GOMU -> GomuPythonTrail(density)
             YUGIOH -> YugiohTrail(density)
         }
-        trail.configure(cfg)
+        // Yu-Gi-Oh! tidak punya pilihan warna: warna kartu selalu asli, termasuk bila pernah diubah sebelumnya
+        trail.configure(if (this == YUGIOH) cfg.copy(hue = 0) else cfg)
         return trail
     }
 
@@ -181,6 +182,8 @@ abstract class Trail(protected val d: Float) {
 
     /** Durasi pudar setelah jari diangkat, sudah memperhitungkan kecepatan pudar pilihan pengguna. */
     protected fun fadeDur(): Float = fadeMs / cfg.fade.coerceIn(TrailConfig.MIN, TrailConfig.MAX)
+
+    protected val auraEnabled: Boolean get() = cfg.aura
 
     /** Warna kontras terhadap latar (putih di wallpaper gelap, gelap di wallpaper terang). */
     var ink: Int = Color.WHITE
@@ -6146,7 +6149,7 @@ class YugiohTrail(d: Float) : Trail(d) {
             sh.age += ds
             if (sh.age >= sh.maxLife) { shatters.removeAt(i); continue }
             val t = sh.age / 0.55f
-            if (t < 1f) {
+            if (auraEnabled && t < 1f) {
                 val grow = 1f + 0.5f * t
                 aura.draw(c, sh.element, sh.x, sh.y, sh.w * grow, sh.h * grow, sh.rot, 1f, sh.born + sh.age, sh.seed, 1f - t)
             }
@@ -6194,7 +6197,7 @@ class YugiohTrail(d: Float) : Trail(d) {
         if (front && k.face == null) takeFace(k)
         val ac = abs(cs)
 
-        aura.draw(c, k.element, k.x, k.y, k.w * sc, k.h * sc, k.rot0 + k.rotV * k.age, ac, k.age, k.seed, a)
+        if (auraEnabled) aura.draw(c, k.element, k.x, k.y, k.w * sc, k.h * sc, k.rot0 + k.rotV * k.age, ac, k.age, k.seed, a)
 
         if (ac < 0.03f) return   // tepat menyamping: kartu setipis kertas
 
