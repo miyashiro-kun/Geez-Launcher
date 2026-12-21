@@ -78,7 +78,7 @@ enum class TrailType(val id: String, private val idTitle: String, val desc: Stri
     RASENGAN("rasengan", "Rasengan", "Bola chakra biru berpusar seperti tornado mini dengan inti putih dan cincin pijar di sekelilingnya, titik sentuh jadi pusatnya. Saat digerakkan, bola meninggalkan jejak cahaya seperti rekaman kamera pada bola berpijar."),
     JELLYFISH("jellyfish", "Namida Jelly", "Ubur-ubur bercahaya yang berenang seperti aslinya: lonceng berdenyut menyemburkan jet sehingga badan melesat lalu meluncur, tentakelnya menjuntai dan meliuk di belakang, berbelok pelan sambil naik dan memudar di kegelapan."),
     GOMU("gomu", "Gomu Gomu no Python", "Lengan karet marun kehitaman mengilap ala Gear 4 yang memanjang berkelok-kelok mengikuti goresan jarimu: awal lengan berwarna kulit lalu haki hitam-merah dengan batas api, asap tebal bergaya anime (cel shading) berkobar ke belakang di pangkal, kepalan berpetir haki di ujung jari, angin asap putih berbentuk sabit (cekungnya menghadap tinju) pecah di ujung lengan setiap beberapa jarak lalu terhempas ke belakang dan memudar, lalu menyentak balik seperti karet saat jari dilepas."),
-    YUGIOH("yugioh", "Yu-Gi-Oh! Card Trail", "Kartu Yu-Gi-Oh! keluar satu per satu di sepanjang goresanmu dengan kilau kecil, lalu melayang pelan sambil terbalik dan berputar acak. Sisi belakang memakai punggung kartu Duel Monsters, sisi depan gambar kartu acak dari database YGOPRODeck. Setelah beberapa saat kartu menghilang.");
+    YUGIOH("yugioh", "Yu-Gi-Oh! Card Trail", "Kartu Yu-Gi-Oh! keluar satu per satu di sepanjang goresanmu dengan kilau kecil, lalu melayang pelan sambil terbalik dan berputar acak. Sisi belakang memakai punggung kartu Duel Monsters, sisi depan gambar kartu acak dari database YGOPRODeck. Tiap kartu beraura sesuai atributnya (angin, api, air, tanah, cahaya, kegelapan, Divine, Spell, Trap). Setelah beberapa saat kartu pecah berkeping-keping.");
 
     /** Judul sesuai bahasa terpilih (kunci `tt.<id>`); jatuh ke judul Indonesia bila tidak ada. */
     val title: String get() = I18n.tOr("tt.$id", idTitle)
@@ -5789,8 +5789,8 @@ class GomuPythonTrail(d: Float) : Trail(d) {
 /**
  * Yu-Gi-Oh! Card Trail: kartu keluar satu per satu di sepanjang goresan jari (berjarak lebar, tidak berdempetan).
  * Tiap kartu muncul dengan kilau kecil, melayang pelan, berputar di bidang layar, dan terbalik (flip) seperti
- * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Sebagian kartu (35%) berlapis foil ala kartu rare (lihat [foil]). Setelah beberapa detik kartu PECAH seperti kaca:
- * gambar kartu terpotong jadi ±234 serpihan segitiga yang terlempar dari titik benturan (yang dekat melesat
+ * diputar pada sumbu tegak dengan perspektif 3D ([Camera]). Tiap kartu beraura sesuai atributnya (lihat [YugiohAura]). Sebagian kartu (35%) berlapis foil ala kartu rare (lihat [foil]). Setelah beberapa detik kartu PECAH seperti kaca:
+ * gambar kartu terpotong jadi serpihan segitiga (234, atau 108 saat banyak kartu pecah bersamaan) yang terlempar dari titik benturan (yang dekat melesat
  * lebih jauh), berputar, melaju ke segala arah, lalu mengecil dan lenyap satu per satu.
  *
  * Sisi belakang: [YugiohAssets.back]; sisi depan: [YugiohAssets.takeFace]. Selama gambar belum siap kartu memakai
@@ -5810,6 +5810,7 @@ class YugiohTrail(d: Float) : Trail(d) {
     ) {
         var age = 0f
         var face: Bitmap? = null
+        var element = YugiohAura.NONE
         val clip = Path()
         init {
             val r = w * 0.05f
@@ -5832,6 +5833,10 @@ class YugiohTrail(d: Float) : Trail(d) {
         val out = FloatArray(n * 6)                             // titik sudut hasil per frame
         var age = 0f
         var maxLife = 0f
+        // sisa aura kartu yang memudar saat pecah
+        var element = YugiohAura.NONE
+        var x = 0f; var y = 0f; var w = 0f; var h = 0f
+        var rot = 0f; var seed = 0f; var born = 0f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             isFilterBitmap = true
             if (bmp != null) shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) else color = solid
@@ -5850,6 +5855,7 @@ class YugiohTrail(d: Float) : Trail(d) {
     private var dirX = 0f
     private var dirY = -1f
 
+    private val aura = YugiohAura(d)
     private val cam = Camera()
     private val m3 = Matrix()
     private val mat = Matrix()
@@ -6085,9 +6091,15 @@ class YugiohTrail(d: Float) : Trail(d) {
             6f + rnd() * 10f, 0.8f + rnd() * 1.2f,
             life, pickRarity(), rnd()
         )
-        k.face = YugiohAssets.takeFace()
+        takeFace(k)
         cards.add(k)
         burst(px, py, 7, 14f, 40f, 1.6f, 2.2f)
+    }
+
+    private fun takeFace(k: Card) {
+        val f = YugiohAssets.takeFace() ?: return
+        k.face = f.bmp
+        k.element = f.element
     }
 
     private fun burst(x: Float, y: Float, n: Int, v0: Float, vr: Float, s0: Float, sr: Float) {
@@ -6133,6 +6145,11 @@ class YugiohTrail(d: Float) : Trail(d) {
             val sh = shatters[i]
             sh.age += ds
             if (sh.age >= sh.maxLife) { shatters.removeAt(i); continue }
+            val t = sh.age / 0.55f
+            if (t < 1f) {
+                val grow = 1f + 0.5f * t
+                aura.draw(c, sh.element, sh.x, sh.y, sh.w * grow, sh.h * grow, sh.rot, 1f, sh.born + sh.age, sh.seed, 1f - t)
+            }
             drawShatter(c, sh, ds)
             i++
         }
@@ -6174,8 +6191,10 @@ class YugiohTrail(d: Float) : Trail(d) {
         val th = flipOf(k)
         val cs = cos(th)
         val front = cs > 0f
-        if (front && k.face == null) k.face = YugiohAssets.takeFace()
+        if (front && k.face == null) takeFace(k)
         val ac = abs(cs)
+
+        aura.draw(c, k.element, k.x, k.y, k.w * sc, k.h * sc, k.rot0 + k.rotV * k.age, ac, k.age, k.seed, a)
 
         if (ac < 0.03f) return   // tepat menyamping: kartu setipis kertas
 
@@ -6210,12 +6229,13 @@ class YugiohTrail(d: Float) : Trail(d) {
      * yang sama seperti saat kartu digambar, jadi pecahnya mulus dari tampilan kartu (termasuk miring/3D).
      */
     private fun shatter(k: Card) {
-        if (shatters.size >= 5) return
         val th = flipOf(k)
         val front = cos(th) > 0f
         val bmp = if (front) k.face else YugiohAssets.back
-        val cols = 9
-        val rows = 13
+        // Setiap kartu HARUS pecah. Bila sedang ramai, serpihannya saja yang dikurangi agar tetap ringan.
+        val busy = shatters.size >= 4
+        val cols = if (busy) 6 else 9
+        val rows = if (busy) 9 else 13
         val gx = FloatArray((cols + 1) * (rows + 1))
         val gy = FloatArray((cols + 1) * (rows + 1))
         val cw = k.w / cols
@@ -6288,6 +6308,9 @@ class YugiohTrail(d: Float) : Trail(d) {
                 q++
             }
         }
+        sh.element = k.element
+        sh.x = k.x; sh.y = k.y; sh.w = k.w; sh.h = k.h
+        sh.rot = k.rot0 + k.rotV * k.age; sh.seed = k.seed; sh.born = k.age
         shatters.add(sh)
         burst(ix, iy, 14, 40f, 110f, 2f, 2.6f)
     }
