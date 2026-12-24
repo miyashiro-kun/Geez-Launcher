@@ -36,10 +36,13 @@ class AppAdapter(
 
     private var all: List<AppItem> = emptyList()
     private var shown: List<AppItem> = emptyList()
+    private var query = ""
 
-    fun setItems(l: List<AppItem>) { all = l; shown = l; notifyDataSetChanged() }
+    /** Ganti isi daftar; kata pencarian yang sedang aktif tetap dipakai. */
+    fun setItems(l: List<AppItem>) { all = l; filter(query) }
 
     fun filter(q: String) {
+        query = q
         val s = q.trim()
         shown = if (s.isEmpty()) all else all.filter { it.label.contains(s, ignoreCase = true) }
         notifyDataSetChanged()
